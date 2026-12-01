@@ -3,7 +3,10 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 namespace KullaniciYedek
 {
@@ -11,14 +14,111 @@ namespace KullaniciYedek
     {
         static readonly string[] SkipUsers = { "Public", "Default", "Default User", "All Users", "defaultuser0", "WDAGUtilityAccount" };
 
+        // Programın klasörü (NAS'tan çalışırken UNC yol)
+        public static string AppDir = AppDomain.CurrentDomain.BaseDirectory;
+
+        static bool? pe;
+        public static bool IsPE
+        {
+            get
+            {
+                if (pe == null)
+                {
+                    try { using (var k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\MiniNT")) pe = k != null; }
+                    catch { pe = false; }
+                }
+                return pe.Value;
+            }
+        }
+
+        // Yedeklenen / geri yüklenen Windows'un sürücüsü ("C:\")
+        public static string WinDrive = IlkSurucu();
+
+        static string IlkSurucu()
+        {
+            try
+            {
+                if (!IsPE) return Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.Windows));
+                var l = FindWindowsDrives();
+                if (l.Count > 0) return l[0];
+            }
+            catch { }
+            return @"C:\";
+        }
+
+        // PE'de: içinde Windows ve Users olan sürücüler
+        public static List<string> FindWindowsDrives()
+        {
+            var list = new List<string>();
+            string own = Path.GetPathRoot(Environment.SystemDirectory);
+            foreach (var d in DriveInfo.GetDrives())
+            {
+                try
+                {
+                    if (!d.IsReady) continue;
+                    string r = d.RootDirectory.FullName;
+                    if (r.Equals(own, StringComparison.OrdinalIgnoreCase) && IsPE) continue;
+                    if (Directory.Exists(Path.Combine(r, @"Windows\System32\config")) && Directory.Exists(Path.Combine(r, "Users"))) list.Add(r);
+                }
+                catch { }
+            }
+            return list;
+        }
+
         public static string UsersRoot
         {
             get
             {
+                if (IsPE) return Path.Combine(WinDrive, "Users");
                 string p = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
                 string r = Path.GetDirectoryName(p);
-                return string.IsNullOrEmpty(r) ? @"C:\Users" : r;
+                if (string.IsNullOrEmpty(r)) r = Path.Combine(WinDrive, "Users");
+                return r;
             }
+        }
+
+        static readonly HashSet<string> SistemKlasorleri = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Windows","Program Files","Program Files (x86)","ProgramData","Users","Documents and Settings","$Recycle.Bin",
+            "System Volume Information","Recovery","PerfLogs","Config.Msi","$WinREAgent","$Windows.~BT","$Windows.~WS",
+            "$SysReset","$GetCurrent","OneDriveTemp","MSOCache","Boot","EFI","ESD","Intel","AMD","NVIDIA","DRIVERS","Windows.old","inetpub"
+        };
+
+        // Ana dizindeki (C:\) kullanıcı klasörleri
+        public static List<string> GetRootFolders(string drive)
+        {
+            var list = new List<string>();
+            try
+            {
+                foreach (var d in new DirectoryInfo(drive).GetDirectories())
+                {
+                    if (IsReparse(d)) continue;
+                    if ((d.Attributes & FileAttributes.Hidden) != 0 && (d.Attributes & FileAttributes.System) != 0) continue;
+                    if (SistemKlasorleri.Contains(d.Name) || d.Name.StartsWith("$")) continue;
+                    list.Add(d.Name);
+                }
+            }
+            catch { }
+            list.Sort(StringComparer.OrdinalIgnoreCase);
+            return list;
+        }
+
+        [DllImport("mpr.dll", CharSet = CharSet.Unicode)]
+        static extern int WNetGetConnection(string localName, StringBuilder remoteName, ref int length);
+
+        // Z:\... → \\nas\paylasim\... (yönetici olarak açılınca ağ sürücüsü harfi görünmez)
+        public static string ToUnc(string path)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(path) || path.Length < 2 || path[1] != ':') return path;
+                var sb = new StringBuilder(512);
+                int len = sb.Capacity;
+                if (WNetGetConnection(path.Substring(0, 2), sb, ref len) == 0)
+                    return sb.ToString().TrimEnd('\\') + path.Substring(2);
+            }
+            catch { }
+            return path;
         }
 
         public static List<string> GetUsers()

@@ -26,7 +26,16 @@ namespace KullaniciYedek
             }
             return img;
         }
-        public static Icon Ikon() { try { return Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { return null; } }
+        public static Icon Ikon()
+        {
+            try
+            {
+                var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("logo.ico");
+                if (s != null) return new Icon(s);
+            }
+            catch { }
+            try { return Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { return null; }
+        }
     }
 
     static class Ayar

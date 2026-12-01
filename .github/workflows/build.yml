@@ -16,25 +16,33 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
-      - name: Build
+      - name: Build (Windows / NAS, .NET Framework 4.8)
         run: dotnet build KullaniciYedek.csproj -c Release -o out
-      - uses: actions/upload-artifact@v4
-        with:
-          name: KullaniciYedek
-          path: out/KullaniciYedek.exe
+      - name: Build (PE, .NET 8 tek dosya)
+        run: dotnet publish pe/KullaniciYedek.PE.csproj -c Release -o outpe
       - name: Version
         id: ver
         shell: pwsh
         run: |
           $v = ([xml](Get-Content KullaniciYedek.csproj)).Project.PropertyGroup.Version
           "tag=v$v" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KullaniciYedek
+          path: |
+            out/KullaniciYedek.exe
+            outpe/KullaniciYedek-PE.exe
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
           name: Kullanıcı Yedek ${{ steps.ver.outputs.tag }}
           make_latest: true
-          files: out/KullaniciYedek.exe
+          files: |
+            out/KullaniciYedek.exe
+            outpe/KullaniciYedek-PE.exe
           body: |
             Kullanıcı Yedek ${{ steps.ver.outputs.tag }}
-            Özellikler için README'ye bakın. Mail hesapları için mailpv.exe'yi exe'nin yanına koyun.
+            - KullaniciYedek.exe: Windows / NAS'tan çalıştırmak için (küçük, .NET Framework 4.8)
+            - KullaniciYedek-PE.exe: PE için (.NET gerektirmez, büyük)
+            Mail hesapları için mailpv.exe'yi exe'nin yanına koyun. Yedekler varsayılan olarak exe'nin yanındaki "Yedekler" klasörüne yazılır.

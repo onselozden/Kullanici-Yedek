@@ -12,6 +12,8 @@ namespace KullaniciYedek
         public bool HasMailList;
         public List<UserEntry> Users = new List<UserEntry>();
         public List<PstEntry> Psts = new List<PstEntry>();
+        public string RootDrive;
+        public List<string> RootFolders = new List<string>();
     }
 
     public class UserEntry
@@ -45,7 +47,11 @@ namespace KullaniciYedek
         public List<UserSel> Users = new List<UserSel>();
         public bool Chrome, Edge, Firefox, Mail;
         public List<string> Psts = new List<string>();
+        public string RootDrive;
+        public List<string> RootFolders = new List<string>();
         public string Target;
+        public string Computer;
+        public string MailUser;
     }
 
     public class RestoreUserMap
@@ -68,6 +74,14 @@ namespace KullaniciYedek
         public List<RestoreUserMap> Users = new List<RestoreUserMap>();
         public List<RestorePst> Psts = new List<RestorePst>();
         public string MailDesktop;
+        public List<RootMap> Roots = new List<RootMap>();
+        public bool Renamed;
+    }
+
+    public class RootMap
+    {
+        public string Folder;
+        public string Target;
     }
 
     public static class Paths

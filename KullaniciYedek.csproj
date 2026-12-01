@@ -8,7 +8,7 @@
     <RootNamespace>KullaniciYedek</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>assets\logo.ico</ApplicationIcon>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <Product>Kullanıcı Yedek</Product>
     <AssemblyTitle>Kullanıcı Yedek</AssemblyTitle>
     <Company>Önsel Özden</Company>
@@ -17,8 +17,11 @@
     <DebugType>none</DebugType>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="pe/**" />
+    <None Remove="pe/**" />
     <Reference Include="System.IO.Compression" />
     <EmbeddedResource Include="assets\logo96.png" LogicalName="logo96.png" />
+    <EmbeddedResource Include="assets\logo.ico" LogicalName="logo.ico" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
   </ItemGroup>
 </Project>
