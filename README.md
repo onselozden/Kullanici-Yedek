@@ -1,16 +1,40 @@
 # Kullanıcı Yedek
 
-Format öncesi kullanıcı yedeği alıp format sonrası geri koyan Windows programı. Yedek tek bir `.zip` dosyası olur.
+Format öncesi kullanıcı verilerini **tek bir .zip dosyasına** yedekleyen, format sonrası aynı programla geri yükleyen Windows programı.
 
-**Yedekle**
-- Kullanıcı seçilir (birden fazla olabilir), her kullanıcı için klasörler listeden seçilir (Masaüstü, Belgeler, İndirilenler, Resimler, Videolar, Müzik, Sık Kullanılanlar varsayılan işaretli). AppData yedeklenmez.
-- Chrome, Edge, Firefox profilleri (önbellek ve geçmiş hariç; yer imleri, eklentiler, ayarlar gelir).
-- Outlook: Belgeler, Masaüstü, OneDrive ve `AppData\Local|Roaming\Microsoft\Outlook` taranır; bulunan PST'ler konumuyla listelenir, hangisinin yedekleneceği işaretlenir. OST'ler "OST – yedeklenmez" diye gösterilir.
-- Mail hesapları: `mailpv.exe` (NirSoft Mail PassView) programın yanındaysa `/stext` ile alınır (sadece programı çalıştıran kullanıcının hesapları).
+**İndir:** [Releases](../../releases/latest) → `KullaniciYedek.exe`
+Mail hesapları için `mailpv.exe` (NirSoft Mail PassView) exe'nin yanına konmalı.
 
-**Geri Yükle**
-- Yedek açılır, her yedekteki kullanıcı bu PC'deki bir kullanıcıya eşlenir.
-- Dosyalar, tarayıcı profilleri (mevcut profil `.eski_tarih` olarak kenara alınır) ve PST'ler eski konumuna konur (kullanıcı adı değiştiyse konum otomatik kaydırılır, elle değiştirilebilir).
-- Mail listesi masaüstüne `Mail Hesapları.txt` olarak konur.
+## Özellikler
 
-Not: Chrome/Edge kayıtlı şifreleri Windows'a (DPAPI) bağlı olduğu için format sonrası açılmaz.
+### Yedekle
+- **Kullanıcı seçimi:** Bilgisayardaki Windows kullanıcıları listelenir, bir veya birden fazlası seçilir.
+- **Klasör seçimi:** Her kullanıcının klasörleri ayrı listelenir. Masaüstü, Belgeler, İndirilenler, Resimler, Videolar, Müzik, Sık Kullanılanlar varsayılan işaretli gelir; diğerleri elle eklenir. AppData yedeklenmez.
+- **Tarayıcılar:** Chrome, Edge, Firefox profilleri. Yer imleri, eklentiler, ayarlar alınır; **önbellek ve geçmiş alınmaz**. Firefox kayıtlı şifreleri de gelir.
+- **Outlook PST:** Belgeler, Masaüstü, OneDrive, `AppData\Local\Microsoft\Outlook` ve `AppData\Roaming\Microsoft\Outlook` taranır.
+  - Bulunan her dosya türü, adı, konumu ve boyutuyla listelenir.
+  - Her PST için yedeklensin / yedeklenmesin seçilir.
+  - OST dosyaları "OST – yedeklenmez" olarak gri gösterilir.
+  - Başka yerdeki PST'ler "PST ekle" ile eklenir.
+- **Mail hesapları:** `mailpv.exe` yanındaysa hesaplar ve şifreler metin dosyası olarak yedeğe eklenir (programı çalıştıran kullanıcının hesapları).
+- **Açık programlar:** Outlook / Chrome / Edge / Firefox açıksa kapatılsın mı diye sorar.
+- **Tek dosya:** Her şey `Yedek_<PC>_<tarih>.zip` içine yazılır. Fotoğraf, video, arşiv gibi zaten sıkıştırılmış dosyalar sıkıştırılmadan eklenir (hızlı).
+- Kullanımdaki dosyalar ve indirilmemiş OneDrive dosyaları atlanır, kayıtta gösterilir.
+- İlerleme çubuğu, kayıt penceresi, İptal (yarım yedek silinir).
+
+### Geri Yükle
+- Yedek dosyası açılır; bilgisayar adı, tarih, kullanıcı ve PST sayısı gösterilir.
+- **Kullanıcı eşleme:** Yedekteki her kullanıcı bu bilgisayardaki bir kullanıcıya eşlenir (aynı isim otomatik seçilir). Hedef kullanıcının en az bir kez oturum açmış olması gerekir.
+- Her kullanıcı için Dosyalar / Chrome / Edge / Firefox ayrı ayrı seçilir.
+- **Tarayıcılar:** Mevcut profil silinmez, `.eski_<tarih>` olarak kenara alınır.
+- **PST:** Eski konumuna konur. Kullanıcı adı değiştiyse yol otomatik düzeltilir; konum elle de değiştirilebilir. Aynı isimde dosya varsa eskisi `.eski_<tarih>` olarak kenara alınır. Outlook'a ekleme / hesap kurulumu elle yapılır.
+- **Mail listesi:** Hedef kullanıcının masaüstüne `Mail Hesapları.txt` olarak konur.
+
+## Notlar
+- Yönetici olarak çalışır (diğer kullanıcıların klasörlerine erişmek için).
+- Chrome/Edge kayıtlı şifreleri Windows'a (DPAPI) bağlı olduğundan format sonrası açılmaz.
+- Uzun dosya yolları desteklenir, 4 GB üzeri yedek (Zip64) desteklenir.
+- .NET Framework 4.8 (Windows 10/11'de hazır gelir), tek exe.
+
+## Derleme
+GitHub Actions her `main` push'unda derler; `v*` etiketiyle release oluşturur.
