@@ -60,23 +60,55 @@ namespace KullaniciYedek
 
         string mailpvPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "mailpv.exe");
 
+        Tema tema;
+        MenuStrip menu;
+        ToolStripMenuItem miAcik, miKoyu;
+        Button btnSekYedek, btnSekGeri;
+        Panel pnlYedek, pnlGeri;
+
         public MainForm()
         {
-            Text = "Kullanıcı Yedek " + typeof(MainForm).Assembly.GetName().Version.ToString(2);
-            Font = new Font("Segoe UI", 9f);
-            ClientSize = new Size(1000, 680);
-            MinimumSize = new Size(1016, 719);
+            Text = "Kullanıcı Yedek - Önsel";
+            FormBorderStyle = FormBorderStyle.FixedSingle;
+            MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
+            Font = new Font("Segoe UI", 9f);
+            AutoScaleMode = AutoScaleMode.Dpi;
+            ClientSize = new Size(1000, 656);
+            var ik = Logo.Ikon(); if (ik != null) Icon = ik;
 
-            var tabs = new TabControl { Dock = DockStyle.Fill };
-            var tBackup = new TabPage("Yedekle");
-            var tRestore = new TabPage("Geri Yükle");
-            tabs.TabPages.Add(tBackup);
-            tabs.TabPages.Add(tRestore);
-            Controls.Add(tabs);
+            menu = new MenuStrip();
+            var mTema = new ToolStripMenuItem("Tema");
+            miAcik = new ToolStripMenuItem("Beyaz (açık)", null, delegate { TemaUygula(Tema.Acik, true); });
+            miKoyu = new ToolStripMenuItem("Siyah (koyu)", null, delegate { TemaUygula(Tema.KoyuT, true); });
+            mTema.DropDownItems.Add(miAcik); mTema.DropDownItems.Add(miKoyu);
+            var mHak = new ToolStripMenuItem("Hakkında", null, delegate { using (var h = new HakkindaForm(tema)) h.ShowDialog(this); });
+            menu.Items.Add(mTema); menu.Items.Add(mHak);
+            MainMenuStrip = menu;
 
-            BuildBackup(tBackup);
-            BuildRestore(tRestore);
+            const int W = 1000;
+            int y0 = 30;
+            Controls.Add(new PictureBox { Image = Logo.Al(), SizeMode = PictureBoxSizeMode.Zoom, Location = new Point(20, y0 + 4), Size = new Size(40, 40) });
+            Controls.Add(new Label { Text = "Kullanıcı Yedek", Font = new Font("Segoe UI", 14f, FontStyle.Bold), Location = new Point(68, y0 + 2), AutoSize = true });
+            Controls.Add(new Label { Text = "Kullanıcı dosyaları, tarayıcılar, Outlook PST ve mail hesapları tek dosyaya yedeklenir, aynı programla geri yüklenir.", Font = new Font("Segoe UI", 8.5f), Location = new Point(70, y0 + 28), AutoSize = true, Tag = "soluk" });
+            Controls.Add(new Label { Text = "Önsel", Font = new Font("Segoe UI", 9f, FontStyle.Bold), Location = new Point(W - 130, y0 + 6), Size = new Size(110, 20), TextAlign = ContentAlignment.MiddleRight, Tag = "soluk" });
+
+            btnSekYedek = new Button { Text = "Yedekle", Location = new Point(20, y0 + 56), Size = new Size(140, 32), FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), Tag = "sekme" };
+            btnSekGeri = new Button { Text = "Geri Yükle", Location = new Point(166, y0 + 56), Size = new Size(140, 32), FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), Tag = "sekme" };
+            btnSekYedek.Click += (s, e) => Sekme(true);
+            btnSekGeri.Click += (s, e) => Sekme(false);
+            Controls.Add(btnSekYedek); Controls.Add(btnSekGeri);
+
+            pnlYedek = new Panel { Location = new Point(10, y0 + 96), Size = new Size(990, 526) };
+            pnlGeri = new Panel { Location = new Point(10, y0 + 96), Size = new Size(990, 526), Visible = false };
+            Controls.Add(pnlYedek); Controls.Add(pnlGeri);
+            Controls.Add(menu);
+
+            BuildBackup(pnlYedek);
+            BuildRestore(pnlGeri);
+
+            TemaUygula(Ayar.Oku("Tema", "acik") == "koyu" ? Tema.KoyuT : Tema.Acik, false);
+            Sekme(true);
 
             Load += (s, e) => LoadUsers();
             FormClosing += (s, e) =>
@@ -96,16 +128,16 @@ namespace KullaniciYedek
         }
 
         // ================= YEDEKLE =================
-        void BuildBackup(TabPage p)
+        void BuildBackup(Control p)
         {
-            Lbl(p, "Kullanıcılar", 10, 8, true);
-            clbUsers = new CheckedListBox { Left = 10, Top = 28, Width = 280, Height = 112, CheckOnClick = true, IntegralHeight = false };
+            Lbl(p, "Kullanıcılar", 10, 0, true);
+            clbUsers = new CheckedListBox { Left = 10, Top = 20, Width = 280, Height = 100, CheckOnClick = true, IntegralHeight = false, BorderStyle = BorderStyle.FixedSingle };
             p.Controls.Add(clbUsers);
             clbUsers.SelectedIndexChanged += (s, e) => LoadFolders();
             clbUsers.ItemCheck += (s, e) => BeginInvoke((Action)ScanPst);
 
-            Lbl(p, "Klasörler (seçili kullanıcının)", 10, 148, true);
-            clbFolders = new CheckedListBox { Left = 10, Top = 168, Width = 280, Height = 190, CheckOnClick = true, IntegralHeight = false };
+            Lbl(p, "Klasörler (seçili kullanıcının)", 10, 128, true);
+            clbFolders = new CheckedListBox { Left = 10, Top = 148, Width = 280, Height = 156, CheckOnClick = true, IntegralHeight = false, BorderStyle = BorderStyle.FixedSingle };
             p.Controls.Add(clbFolders);
             clbFolders.ItemCheck += (s, e) =>
             {
@@ -116,31 +148,31 @@ namespace KullaniciYedek
                 if (e.NewValue == CheckState.Checked) folderChecks[u].Add(name); else folderChecks[u].Remove(name);
             };
 
-            Lbl(p, "Tarayıcılar / Mail", 300, 8, true);
-            chkChrome = new CheckBox { Text = "Chrome", Left = 300, Top = 30, AutoSize = true, Checked = true };
-            chkEdge = new CheckBox { Text = "Edge", Left = 390, Top = 30, AutoSize = true, Checked = true };
-            chkFirefox = new CheckBox { Text = "Firefox", Left = 470, Top = 30, AutoSize = true, Checked = true };
+            Lbl(p, "Tarayıcılar / Mail", 300, 0, true);
+            chkChrome = new CheckBox { Text = "Chrome", Left = 300, Top = 22, AutoSize = true, Checked = true };
+            chkEdge = new CheckBox { Text = "Edge", Left = 390, Top = 22, AutoSize = true, Checked = true };
+            chkFirefox = new CheckBox { Text = "Firefox", Left = 470, Top = 22, AutoSize = true, Checked = true };
             bool hasMpv = File.Exists(mailpvPath);
             chkMail = new CheckBox
             {
                 Text = hasMpv ? "Mail hesapları (Mail PassView)" : "Mail hesapları (mailpv.exe programın yanında yok)",
-                Left = 560, Top = 30, AutoSize = true, Checked = hasMpv, Enabled = hasMpv
+                Left = 560, Top = 22, AutoSize = true, Checked = hasMpv, Enabled = hasMpv
             };
             p.Controls.AddRange(new Control[] { chkChrome, chkEdge, chkFirefox, chkMail });
-            var note = Lbl(p, "Not: Chrome/Edge kayıtlı şifreleri format sonrası çözülemez (Windows'a bağlı). Yer imleri ve eklentiler gelir, geçmiş alınmaz. Firefox şifreleri dahil gelir.", 300, 55);
-            note.ForeColor = Color.DimGray; note.AutoSize = false; note.Width = 680; note.Height = 18;
+            var note = Lbl(p, "Geçmiş alınmaz. Chrome/Edge şifreleri format sonrası açılmaz; Firefox şifreleri gelir.", 300, 46);
+            note.Tag = "soluk"; note.AutoSize = false; note.Width = 680; note.Height = 18;
 
-            Lbl(p, "Outlook dosyaları — yedeklenecek PST'leri işaretle (OST yedeklenmez)", 300, 80, true);
+            Lbl(p, "Outlook dosyaları — yedeklenecek PST'leri işaretle (OST yedeklenmez)", 300, 70, true);
             lvPst = new ListView
             {
-                Left = 300, Top = 100, Width = 680, Height = 222, View = View.Details, CheckBoxes = true,
-                FullRowSelect = true, GridLines = true, HideSelection = false
+                Left = 300, Top = 90, Width = 680, Height = 180, View = View.Details, CheckBoxes = true,
+                FullRowSelect = true, HideSelection = false, BorderStyle = BorderStyle.FixedSingle
             };
             lvPst.Columns.Add("Tür", 50);
             lvPst.Columns.Add("Dosya", 170);
-            lvPst.Columns.Add("Konum", 280);
+            lvPst.Columns.Add("Konum", 270);
             lvPst.Columns.Add("Boyut", 75, HorizontalAlignment.Right);
-            lvPst.Columns.Add("Durum", 100);
+            lvPst.Columns.Add("Durum", 110);
             lvPst.ItemCheck += (s, e) =>
             {
                 var pi = lvPst.Items[e.Index].Tag as PstItem;
@@ -154,9 +186,9 @@ namespace KullaniciYedek
             };
             p.Controls.Add(lvPst);
 
-            var btnScan = new Button { Text = "Yeniden tara", Left = 300, Top = 328, Width = 110, Height = 28 };
+            var btnScan = new Button { Text = "Yeniden tara", Left = 300, Top = 276, Width = 110, Height = 28 };
             btnScan.Click += (s, e) => ScanPst();
-            var btnAdd = new Button { Text = "PST ekle...", Left = 416, Top = 328, Width = 110, Height = 28 };
+            var btnAdd = new Button { Text = "PST ekle...", Left = 416, Top = 276, Width = 110, Height = 28 };
             btnAdd.Click += (s, e) =>
             {
                 using (var d = new OpenFileDialog { Filter = "Outlook veri dosyası (*.pst)|*.pst", Multiselect = true, Title = "PST seç" })
@@ -167,27 +199,26 @@ namespace KullaniciYedek
                     ScanPst();
                 }
             };
-            var lblWhere = Lbl(p, "Taranan yerler: Belgeler, Masaüstü, OneDrive, AppData\\Local ve Roaming\\Microsoft\\Outlook", 535, 334);
-            lblWhere.ForeColor = Color.DimGray;
+            var lblWhere = Lbl(p, "Taranan: Belgeler, Masaüstü, OneDrive, AppData\\...\\Outlook", 535, 282);
+            lblWhere.Tag = "soluk";
             p.Controls.AddRange(new Control[] { btnScan, btnAdd });
 
-            Lbl(p, "Yedek dosyası:", 10, 372, true);
-            txtTarget = new TextBox { Left = 110, Top = 369, Width = 754 };
-            var btnBrowse = new Button { Text = "Gözat...", Left = 870, Top = 367, Width = 110, Height = 26 };
+            Lbl(p, "Yedek dosyası:", 10, 318, true);
+            txtTarget = new TextBox { Left = 110, Top = 315, Width = 754, BorderStyle = BorderStyle.FixedSingle };
+            var btnBrowse = new Button { Text = "Gözat...", Left = 870, Top = 313, Width = 110, Height = 26 };
             btnBrowse.Click += (s, e) => BrowseTarget();
             p.Controls.AddRange(new Control[] { txtTarget, btnBrowse });
 
-            btnStart = new Button { Text = "YEDEKLE", Left = 10, Top = 402, Width = 150, Height = 34, Font = new Font("Segoe UI", 10f, FontStyle.Bold) };
+            btnStart = new Button { Text = "Yedekle", Left = 10, Top = 348, Width = 150, Height = 34, Font = new Font("Segoe UI", 10.5f, FontStyle.Bold), Tag = "ana" };
             btnStart.Click += (s, e) => StartBackup();
-            btnCancel = new Button { Text = "İptal", Left = 166, Top = 402, Width = 80, Height = 34, Enabled = false };
+            btnCancel = new Button { Text = "İptal", Left = 166, Top = 348, Width = 80, Height = 34, Enabled = false };
             btnCancel.Click += (s, e) => { if (engine != null) engine.Cancel = true; };
-            prg = new ProgressBar { Left = 254, Top = 407, Width = 726, Height = 24, Maximum = 1000 };
-            lblStatus = new Label { Left = 10, Top = 442, Width = 970, Height = 18, AutoEllipsis = true };
+            prg = new ProgressBar { Left = 254, Top = 353, Width = 726, Height = 24, Maximum = 1000 };
+            lblStatus = new Label { Left = 10, Top = 388, Width = 970, Height = 18, AutoEllipsis = true, Tag = "soluk" };
             txtLog = new TextBox
             {
-                Left = 10, Top = 462, Width = 970, Height = 180, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
-                Font = new Font("Consolas", 8.5f), BackColor = Color.White,
-                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom
+                Left = 10, Top = 408, Width = 970, Height = 112, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
+                Font = new Font("Consolas", 8.5f), BorderStyle = BorderStyle.FixedSingle
             };
             p.Controls.AddRange(new Control[] { btnStart, btnCancel, prg, lblStatus, txtLog });
         }
@@ -316,7 +347,7 @@ namespace KullaniciYedek
                     Util.FormatSize(size),
                     pi.IsOst ? "OST – yedeklenmez" : "Yedeklenecek"
                 }) { Tag = pi };
-                if (pi.IsOst) it.ForeColor = Color.Gray;
+                if (pi.IsOst) it.ForeColor = tema.Soluk;
                 lvPst.Items.Add(it);
                 if (!pi.IsOst) it.Checked = !unchecked_.Contains(pi.Path);
             }
@@ -370,17 +401,17 @@ namespace KullaniciYedek
         }
 
         // ================= GERİ YÜKLE =================
-        void BuildRestore(TabPage p)
+        void BuildRestore(Control p)
         {
-            Lbl(p, "Yedek dosyası:", 10, 12, true);
-            txtRFile = new TextBox { Left = 110, Top = 9, Width = 754, ReadOnly = true };
-            var btnOpen = new Button { Text = "Aç...", Left = 870, Top = 7, Width = 110, Height = 26 };
+            Lbl(p, "Yedek dosyası:", 10, 4, true);
+            txtRFile = new TextBox { Left = 110, Top = 1, Width = 754, ReadOnly = true, BorderStyle = BorderStyle.FixedSingle };
+            var btnOpen = new Button { Text = "Aç...", Left = 870, Top = -1, Width = 110, Height = 26 };
             btnOpen.Click += (s, e) => OpenBackup();
-            lblRInfo = new Label { Left = 10, Top = 40, Width = 970, Height = 18, ForeColor = Color.DimGray };
+            lblRInfo = new Label { Left = 10, Top = 32, Width = 970, Height = 18, Tag = "soluk" };
             p.Controls.AddRange(new Control[] { txtRFile, btnOpen, lblRInfo });
 
-            Lbl(p, "Kullanıcılar — hedef kullanıcı en az bir kez oturum açmış olmalı", 10, 64, true);
-            dgvUsers = MakeGrid(10, 84, 970, 140);
+            Lbl(p, "Kullanıcılar — hedef kullanıcı en az bir kez oturum açmış olmalı", 10, 56, true);
+            dgvUsers = MakeGrid(10, 76, 970, 120);
             dgvUsers.Columns.Add(new DataGridViewTextBoxColumn { Name = "src", HeaderText = "Yedekteki kullanıcı", ReadOnly = true, Width = 200 });
             dgvUsers.Columns.Add(new DataGridViewComboBoxColumn { Name = "dst", HeaderText = "Hedef kullanıcı (bu PC)", Width = 220, FlatStyle = FlatStyle.Flat });
             foreach (var c in new[] { "Dosyalar", "Chrome", "Edge", "Firefox" })
@@ -391,28 +422,27 @@ namespace KullaniciYedek
             dgvUsers.DataError += (s, e) => { e.ThrowException = false; };
             p.Controls.Add(dgvUsers);
 
-            Lbl(p, "PST dosyaları — yerine konacak (konum değiştirilebilir; aynı isim varsa eskisi .eski olarak kenara alınır)", 10, 232, true);
-            dgvPst = MakeGrid(10, 252, 970, 120);
+            Lbl(p, "PST dosyaları — yerine konacak (konum değiştirilebilir; aynı isim varsa eskisi .eski olarak kenara alınır)", 10, 204, true);
+            dgvPst = MakeGrid(10, 224, 970, 100);
             dgvPst.Columns.Add(new DataGridViewCheckBoxColumn { Name = "on", HeaderText = "Koy", Width = 45 });
             dgvPst.Columns.Add(new DataGridViewTextBoxColumn { Name = "orig", HeaderText = "Eski konum", ReadOnly = true, Width = 360 });
             dgvPst.Columns.Add(new DataGridViewTextBoxColumn { Name = "size", HeaderText = "Boyut", ReadOnly = true, Width = 75 });
             dgvPst.Columns.Add(new DataGridViewTextBoxColumn { Name = "target", HeaderText = "Konacağı yer (düzenlenebilir)", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill });
             p.Controls.Add(dgvPst);
 
-            chkRMail = new CheckBox { Text = "Mail hesap listesini (Mail PassView) masaüstüne \"Mail Hesapları.txt\" olarak koy", Left = 10, Top = 378, AutoSize = true, Checked = true, Enabled = false };
+            chkRMail = new CheckBox { Text = "Mail hesap listesini (Mail PassView) masaüstüne \"Mail Hesapları.txt\" olarak koy", Left = 10, Top = 328, AutoSize = true, Checked = true, Enabled = false };
             p.Controls.Add(chkRMail);
 
-            btnRStart = new Button { Text = "GERİ YÜKLE", Left = 10, Top = 402, Width = 150, Height = 34, Font = new Font("Segoe UI", 10f, FontStyle.Bold), Enabled = false };
+            btnRStart = new Button { Text = "Geri Yükle", Left = 10, Top = 348, Width = 150, Height = 34, Font = new Font("Segoe UI", 10.5f, FontStyle.Bold), Enabled = false, Tag = "ana" };
             btnRStart.Click += (s, e) => StartRestore();
-            btnRCancel = new Button { Text = "İptal", Left = 166, Top = 402, Width = 80, Height = 34, Enabled = false };
+            btnRCancel = new Button { Text = "İptal", Left = 166, Top = 348, Width = 80, Height = 34, Enabled = false };
             btnRCancel.Click += (s, e) => { if (engine != null) engine.Cancel = true; };
-            prgR = new ProgressBar { Left = 254, Top = 407, Width = 726, Height = 24, Maximum = 1000 };
-            lblRStatus = new Label { Left = 10, Top = 442, Width = 970, Height = 18, AutoEllipsis = true };
+            prgR = new ProgressBar { Left = 254, Top = 353, Width = 726, Height = 24, Maximum = 1000 };
+            lblRStatus = new Label { Left = 10, Top = 388, Width = 970, Height = 18, AutoEllipsis = true, Tag = "soluk" };
             txtRLog = new TextBox
             {
-                Left = 10, Top = 462, Width = 970, Height = 180, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
-                Font = new Font("Consolas", 8.5f), BackColor = Color.White,
-                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom
+                Left = 10, Top = 408, Width = 970, Height = 112, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
+                Font = new Font("Consolas", 8.5f), BorderStyle = BorderStyle.FixedSingle
             };
             p.Controls.AddRange(new Control[] { btnRStart, btnRCancel, prgR, lblRStatus, txtRLog });
         }
@@ -423,7 +453,7 @@ namespace KullaniciYedek
             {
                 Left = x, Top = y, Width = w, Height = h, AllowUserToAddRows = false, AllowUserToDeleteRows = false,
                 AllowUserToResizeRows = false, RowHeadersVisible = false, SelectionMode = DataGridViewSelectionMode.CellSelect,
-                BackgroundColor = Color.White, EditMode = DataGridViewEditMode.EditOnEnter
+                BorderStyle = BorderStyle.FixedSingle, EnableHeadersVisualStyles = false, EditMode = DataGridViewEditMode.EditOnEnter
             };
         }
 
@@ -466,6 +496,7 @@ namespace KullaniciYedek
                 SetCellEnabled(row.Cells["Edge"], u.Edge);
                 SetCellEnabled(row.Cells["Firefox"], u.Firefox);
             }
+            Boya(this);
 
             dgvPst.Rows.Clear();
             foreach (var pe in m.Psts)
@@ -480,12 +511,13 @@ namespace KullaniciYedek
             btnRStart.Enabled = true;
         }
 
-        static void SetCellEnabled(DataGridViewCell c, bool on)
+        void SetCellEnabled(DataGridViewCell c, bool on)
         {
             if (on) return;
             c.Value = false;
             c.ReadOnly = true;
-            c.Style.BackColor = Color.Gainsboro;
+            c.Tag = "kapali";
+            c.Style.BackColor = tema.Kenar;
         }
 
         string TargetFor(string srcUser)
@@ -569,6 +601,94 @@ namespace KullaniciYedek
             txtRLog.Clear();
             var eng = new RestoreEngine();
             RunEngine(eng, () => eng.Run(o), txtRLog, prgR, lblRStatus, btnRStart, btnRCancel);
+        }
+
+
+        // ================= GÖRÜNÜM =================
+        bool sekmeYedek = true;
+
+        void Sekme(bool yedek)
+        {
+            sekmeYedek = yedek;
+            pnlYedek.Visible = yedek; pnlGeri.Visible = !yedek;
+            SekmeRenk();
+        }
+
+        void SekmeRenk()
+        {
+            foreach (var b in new[] { btnSekYedek, btnSekGeri })
+            {
+                bool aktif = (b == btnSekYedek) == sekmeYedek;
+                b.BackColor = aktif ? tema.Vurgu : tema.Kart;
+                b.ForeColor = aktif ? Color.White : tema.Yazi;
+                b.FlatAppearance.BorderColor = aktif ? tema.Vurgu : tema.Kenar;
+                b.FlatAppearance.BorderSize = 1;
+            }
+        }
+
+        void TemaUygula(Tema t, bool kaydet)
+        {
+            tema = t;
+            BackColor = t.Zemin;
+            menu.BackColor = t.Kart; menu.ForeColor = t.Yazi;
+            menu.Renderer = new ToolStripProfessionalRenderer(new MenuRenk(t));
+            foreach (ToolStripMenuItem m in menu.Items)
+            {
+                m.ForeColor = t.Yazi;
+                foreach (ToolStripItem a in m.DropDownItems) { a.BackColor = t.Kart; a.ForeColor = t.Yazi; }
+            }
+            miAcik.Checked = !t.Koyu; miKoyu.Checked = t.Koyu;
+            Boya(this);
+            SekmeRenk();
+            if (kaydet) Ayar.Yaz("Tema", t.Koyu ? "koyu" : "acik");
+        }
+
+        void Boya(Control p)
+        {
+            var t = tema;
+            foreach (Control c in p.Controls)
+            {
+                if (c is MenuStrip) continue;
+                string tag = c.Tag as string;
+                if (c is Button)
+                {
+                    var b = (Button)c;
+                    if (tag == "sekme") continue;
+                    b.FlatStyle = FlatStyle.Flat;
+                    if (tag == "ana") { b.BackColor = t.Vurgu; b.ForeColor = Color.White; b.FlatAppearance.BorderSize = 0; }
+                    else { b.BackColor = t.Kart; b.ForeColor = t.Yazi; b.FlatAppearance.BorderColor = t.Kenar; b.FlatAppearance.BorderSize = 1; }
+                }
+                else if (c is TextBox || c is ListBox || c is ListView)
+                {
+                    c.BackColor = t.Kart; c.ForeColor = t.Yazi;
+                    var lv = c as ListView;
+                    if (lv != null)
+                        foreach (ListViewItem it in lv.Items)
+                        {
+                            var pi = it.Tag as PstItem;
+                            it.ForeColor = pi != null && pi.IsOst ? t.Soluk : t.Yazi;
+                        }
+                }
+                else if (c is DataGridView)
+                {
+                    var g = (DataGridView)c;
+                    g.BackgroundColor = t.Kart; g.GridColor = t.Kenar;
+                    g.DefaultCellStyle.BackColor = t.Kart; g.DefaultCellStyle.ForeColor = t.Yazi;
+                    g.DefaultCellStyle.SelectionBackColor = t.Vurgu; g.DefaultCellStyle.SelectionForeColor = Color.White;
+                    g.ColumnHeadersDefaultCellStyle.BackColor = t.Zemin; g.ColumnHeadersDefaultCellStyle.ForeColor = t.Yazi;
+                    g.ColumnHeadersDefaultCellStyle.SelectionBackColor = t.Zemin;
+                    foreach (DataGridViewRow r in g.Rows)
+                        foreach (DataGridViewCell cell in r.Cells)
+                            if ("kapali".Equals(cell.Tag)) cell.Style.BackColor = t.Kenar;
+                }
+                else if (c is Label || c is CheckBox)
+                {
+                    c.ForeColor = tag == "soluk" ? t.Soluk : t.Yazi;
+                    c.BackColor = Color.Transparent;
+                }
+                else if (c is Panel) c.BackColor = t.Zemin;
+                if (c.HasChildren && !(c is DataGridView)) Boya(c);
+            }
         }
 
         // ================= ORTAK =================

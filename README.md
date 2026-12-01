@@ -1,5 +1,7 @@
 # Kullanıcı Yedek
 
+<img src="assets/logo.png" width="96">
+
 Format öncesi kullanıcı verilerini **tek bir .zip dosyasına** yedekleyen, format sonrası aynı programla geri yükleyen Windows programı.
 
 **İndir:** [Releases](../../releases/latest) → `KullaniciYedek.exe`
@@ -29,6 +31,10 @@ Mail hesapları için `mailpv.exe` (NirSoft Mail PassView) exe'nin yanına konma
 - **Tarayıcılar:** Mevcut profil silinmez, `.eski_<tarih>` olarak kenara alınır.
 - **PST:** Eski konumuna konur. Kullanıcı adı değiştiyse yol otomatik düzeltilir; konum elle de değiştirilebilir. Aynı isimde dosya varsa eskisi `.eski_<tarih>` olarak kenara alınır. Outlook'a ekleme / hesap kurulumu elle yapılır.
 - **Mail listesi:** Hedef kullanıcının masaüstüne `Mail Hesapları.txt` olarak konur.
+
+### Görünüm
+- **Tema** menüsü: Beyaz (açık) / Siyah (koyu). Seçim kaydedilir, program açılışta aynı temayla başlar.
+- **Hakkında**: logo, sürüm, "Hazırlayan: Önsel Özden".
 
 ## Notlar
 - Yönetici olarak çalışır (diğer kullanıcıların klasörlerine erişmek için).
