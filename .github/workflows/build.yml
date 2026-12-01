@@ -3,7 +3,6 @@ name: Build
 on:
   push:
     branches: [ main ]
-    tags: [ 'v*' ]
   workflow_dispatch:
 
 permissions:
@@ -23,11 +22,19 @@ jobs:
         with:
           name: KullaniciYedek
           path: out/KullaniciYedek.exe
+      - name: Version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = ([xml](Get-Content KullaniciYedek.csproj)).Project.PropertyGroup.Version
+          "tag=v$v" >> $env:GITHUB_OUTPUT
       - name: Release
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: Kullanıcı Yedek ${{ steps.ver.outputs.tag }}
+          make_latest: true
           files: out/KullaniciYedek.exe
           body: |
-            Kullanıcı Yedek ${{ github.ref_name }}
+            Kullanıcı Yedek ${{ steps.ver.outputs.tag }}
             Özellikler için README'ye bakın. Mail hesapları için mailpv.exe'yi exe'nin yanına koyun.

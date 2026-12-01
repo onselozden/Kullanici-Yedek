@@ -37,4 +37,4 @@ Mail hesapları için `mailpv.exe` (NirSoft Mail PassView) exe'nin yanına konma
 - .NET Framework 4.8 (Windows 10/11'de hazır gelir), tek exe.
 
 ## Derleme
-GitHub Actions her `main` push'unda derler; `v*` etiketiyle release oluşturur.
+GitHub Actions her `main` push'unda derler ve csproj'daki sürümle (`<Version>`) release'i oluşturur/günceller.
