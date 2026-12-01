@@ -1,0 +1,79 @@
+using System;
+using System.Collections.Generic;
+
+namespace KullaniciYedek
+{
+    public class BackupManifest
+    {
+        public string Computer;
+        public DateTime Date;
+        public string AppVersion;
+        public string MailUser;
+        public bool HasMailList;
+        public List<UserEntry> Users = new List<UserEntry>();
+        public List<PstEntry> Psts = new List<PstEntry>();
+    }
+
+    public class UserEntry
+    {
+        public string Name;
+        public string ProfilePath;
+        public bool Files;
+        public bool Chrome;
+        public bool Edge;
+        public bool Firefox;
+        public List<string> Folders = new List<string>();
+    }
+
+    public class PstEntry
+    {
+        public string OriginalPath;
+        public string ZipName;
+        public string User;
+        public long Size;
+    }
+
+    public class UserSel
+    {
+        public string Name;
+        public string Profile;
+        public List<string> Folders = new List<string>();
+    }
+
+    public class BackupOptions
+    {
+        public List<UserSel> Users = new List<UserSel>();
+        public bool Chrome, Edge, Firefox, Mail;
+        public List<string> Psts = new List<string>();
+        public string Target;
+    }
+
+    public class RestoreUserMap
+    {
+        public UserEntry Src;
+        public string TargetProfile;
+        public bool Files, Chrome, Edge, Firefox;
+    }
+
+    public class RestorePst
+    {
+        public PstEntry Pst;
+        public string Target;
+    }
+
+    public class RestoreOptions
+    {
+        public string ZipPath;
+        public BackupManifest Manifest;
+        public List<RestoreUserMap> Users = new List<RestoreUserMap>();
+        public List<RestorePst> Psts = new List<RestorePst>();
+        public string MailDesktop;
+    }
+
+    public static class Paths
+    {
+        public const string Chrome = @"AppData\Local\Google\Chrome\User Data";
+        public const string Edge = @"AppData\Local\Microsoft\Edge\User Data";
+        public const string Firefox = @"AppData\Roaming\Mozilla\Firefox";
+    }
+}
