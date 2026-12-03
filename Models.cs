@@ -8,6 +8,7 @@ namespace KullaniciYedek
         public string Computer;
         public DateTime Date;
         public string AppVersion;
+        public int FormatVersion = Bolum.FormatVersion;
         public string MailUser;
         public bool HasMailList;
         public List<UserEntry> Users = new List<UserEntry>();

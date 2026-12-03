@@ -2,7 +2,7 @@
 
 <img src="assets/logo.png" width="96">
 
-Format öncesi kullanıcı verilerini **tek bir yedek dosyasına (.kyd)** alan, format sonrası aynı programla geri yükleyen Windows programı. **Elektrik kesilirse kaldığı yerden devam eder.**
+Format öncesi kullanıcı verilerini **tek bir ZIP dosyasına** alan, format sonrası aynı programla geri yükleyen Windows programı. **Elektrik kesilirse kaldığı yerden devam eder.**
 
 **İndir:** [Releases](../../releases/latest)
 - `KullaniciYedek.exe` — Windows'ta / NAS'tan çalıştırmak için (küçük, .NET Framework 4.8)
@@ -23,7 +23,7 @@ Mail hesapları için `mailpv.exe` (NirSoft Mail PassView) exe'nin yanına konma
   - Başka yerdeki PST'ler "PST ekle" ile eklenir.
 - **Mail hesapları:** `mailpv.exe` yanındaysa hesaplar ve şifreler yedeğe eklenir (programı çalıştıran kullanıcının hesapları; PE'de alınamaz).
 - **Açık programlar:** Outlook / Chrome / Edge / Firefox açıksa kapatılsın mı diye sorar.
-- **Tek dosya:** Her şey tek `.kyd` dosyasına yazılır. Varsayılan konum exe'nin yanındaki `Yedekler` klasörüdür (NAS'tan çalışınca yedek doğrudan NAS'a gider).
+- **Tek dosya, standart ZIP:** Her şey tek `.zip` dosyasına yazılır. Çift tıklayınca Windows'ta açılır (7-Zip / WinRAR da açar); içinde `Kullanıcılar`, `Ana Dizin`, `Outlook PST`, `Mail` klasörleri görünür. Varsayılan konum exe'nin yanındaki `Yedekler` klasörüdür (NAS'tan çalışınca yedek doğrudan NAS'a gider).
 - Zaten sıkıştırılmış dosyalar (fotoğraf, video, arşiv) sıkıştırılmadan eklenir.
 - Kullanımdaki dosyalar ve indirilmemiş OneDrive dosyaları atlanır, kayıtta gösterilir.
 
@@ -37,9 +37,10 @@ Mail hesapları için `mailpv.exe` (NirSoft Mail PassView) exe'nin yanına konma
 - **Mail listesi:** Hedef kullanıcının masaüstüne `Mail Hesapları.txt` olarak konur.
 
 ### Kaldığı yerden devam
-- Yedek her dosya bitince tamamlanmış kayıt olarak yazılır. Elektrik kesilir, bilgisayar kapanır ya da "Durdur" denirse, program tekrar açılınca **"Yarım kalmış bir yedek var, devam edilsin mi?"** diye sorar, yazılmış dosyaları atlayıp devam eder.
+- Yedek her dosya bitince tamamlanmış olarak işaretlenir; devam ederken son yazılan dosyalar CRC ile doğrulanır. Elektrik kesilir, bilgisayar kapanır ya da "Durdur" denirse, program tekrar açılınca **"Yarım kalmış bir yedek var, devam edilsin mi?"** diye sorar, yazılmış dosyaları atlayıp devam eder.
 - Geri yükleme hangi dosyaların bittiğini yedeğin yanına (`.geriyukle.xml`) kaydeder; tekrar açılınca devam etmeyi önerir.
-- Yarım yedek geri yüklenemez; önce tamamlanması gerekir.
+- Yarım yedek geri yüklenemez ve Windows'ta açılmaz; önce tamamlanması gerekir.
+- Bu sürümden (v1.3) itibaren alınan yedekler sonraki sürümlerle de açılır.
 
 ### NAS / PE
 - **NAS'tan çalıştırma:** Ağ sürücüsünden (ör. `Z:\`) açılınca yönetici izni isterken kendini UNC yolla (`\\nas\...`) açar; `mailpv.exe` ve `Yedekler` klasörü bulunur.

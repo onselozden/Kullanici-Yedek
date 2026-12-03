@@ -278,7 +278,7 @@ namespace KullaniciYedek
         string DefaultTarget()
         {
             string ad = Util.IsPE ? (CheckedUsers().FirstOrDefault() ?? "PE") : Environment.MachineName;
-            return Path.Combine(YedekKlasoru, "Yedek_" + ad + "_" + DateTime.Now.ToString("yyyyMMdd_HHmm") + ".kyd");
+            return Path.Combine(YedekKlasoru, "Yedek_" + ad + "_" + DateTime.Now.ToString("yyyyMMdd_HHmm") + ".zip");
         }
 
         void EnsureFolders(string user)
@@ -397,7 +397,7 @@ namespace KullaniciYedek
         {
             using (var d = new SaveFileDialog
             {
-                Filter = "Kullanıcı yedeği (*.kyd)|*.kyd",
+                Filter = "Kullanıcı yedeği (*.zip)|*.zip",
                 FileName = Path.GetFileName(DefaultTarget()),
                 Title = "Yedek nereye kaydedilsin?",
                 OverwritePrompt = false
@@ -413,7 +413,7 @@ namespace KullaniciYedek
             if (string.IsNullOrWhiteSpace(txtTarget.Text)) BrowseTarget();
             if (string.IsNullOrWhiteSpace(txtTarget.Text)) return;
             string target = txtTarget.Text.Trim();
-            if (!target.EndsWith(".kyd", StringComparison.OrdinalIgnoreCase)) target += ".kyd";
+            if (!target.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) target += ".zip";
 
             // Aynı dosya yarımsa devam et
             if (File.Exists(target))
@@ -570,7 +570,7 @@ namespace KullaniciYedek
 
         void OpenBackup()
         {
-            using (var d = new OpenFileDialog { Filter = "Kullanıcı yedeği (*.kyd)|*.kyd", Title = "Yedek dosyasını seç" })
+            using (var d = new OpenFileDialog { Filter = "Kullanıcı yedeği (*.zip)|*.zip", Title = "Yedek dosyasını seç" })
             {
                 try { if (Directory.Exists(YedekKlasoru)) d.InitialDirectory = YedekKlasoru; } catch { }
                 if (d.ShowDialog(this) != DialogResult.OK) return;
@@ -765,7 +765,7 @@ namespace KullaniciYedek
             var adaylar = new List<string>();
             string kayit = Ayar.Oku("YarimYedek", "");
             if (kayit.Length > 0) adaylar.Add(kayit);
-            try { if (Directory.Exists(YedekKlasoru)) adaylar.AddRange(Directory.GetFiles(YedekKlasoru, "*.kyd")); } catch { }
+            try { if (Directory.Exists(YedekKlasoru)) adaylar.AddRange(Directory.GetFiles(YedekKlasoru, "*.zip")); } catch { }
             foreach (var f in adaylar.Distinct(StringComparer.OrdinalIgnoreCase))
             {
                 var plan = BackupEngine.ReadPlanIfIncomplete(f);

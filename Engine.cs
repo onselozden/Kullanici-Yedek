@@ -14,7 +14,7 @@ namespace KullaniciYedek
         public string Entry;
         public long Size;
         public string Dest;   // geri yüklemede
-        public Kyd.Rec Rec;   // geri yüklemede
+        public YedekOge Rec;  // geri yüklemede
     }
 
     abstract class EngineBase
@@ -85,21 +85,29 @@ namespace KullaniciYedek
 
     class BackupEngine : EngineBase
     {
-        public const string PlanName = "plan.xml";
-        public const string ManifestName = "manifest.xml";
-        public const string MailName = "Mail/MailHesaplari.txt";
+        public const string PlanName = Bolum.Plan;
+        public const string ManifestName = Bolum.Manifest;
+        public const string MailName = Bolum.Mail;
 
         // Yarım yedeğin planını okur (null = tamamlanmış ya da okunamadı)
         public static BackupOptions ReadPlanIfIncomplete(string path)
         {
             try
             {
-                if (!File.Exists(path) || !Kyd.IsKyd(path)) return null;
-                using (var r = new KydReader(path))
+                if (!File.Exists(path) || ZipYazici.TamamMi(path)) return null;
+                using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
                 {
-                    if (r.Get(ManifestName) != null) return null;
-                    var p = r.Get(PlanName);
-                    return p == null ? null : FromXml<BackupOptions>(r.ReadAll(p));
+                    long end;
+                    var list = ZipYazici.Tara(fs, out end);
+                    if (list.Any(k => k.Name == ManifestName)) return null;
+                    var p = list.FirstOrDefault(k => k.Name == PlanName);
+                    if (p == null) return null;
+                    using (var s = ZipYazici.Ac(fs, p))
+                    using (var ms = new MemoryStream())
+                    {
+                        s.CopyTo(ms);
+                        return FromXml<BackupOptions>(ms.ToArray());
+                    }
                 }
             }
             catch { return null; }
@@ -114,19 +122,19 @@ namespace KullaniciYedek
             string targetFull = Path.GetFullPath(o.Target);
             o.Target = targetFull;
 
-            KydWriter w;
+            ZipYazici w;
             var have = new HashSet<string>(StringComparer.Ordinal);
             if (resume && File.Exists(targetFull))
             {
-                w = KydWriter.Resume(targetFull);
-                foreach (var r in w.Existing) have.Add(r.Name);
-                L("Yarım yedek bulundu: " + w.Existing.Count + " kayıt hazır, kaldığı yerden devam ediliyor.");
+                w = ZipYazici.Devam(targetFull);
+                foreach (var r in w.Kayitlar) have.Add(r.Name);
+                L("Yarım yedek bulundu: " + w.Kayitlar.Count + " dosya hazır, kaldığı yerden devam ediliyor.");
             }
             else
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(targetFull));
-                w = KydWriter.Create(targetFull);
-                w.AddBytes(PlanName, ToXml(o));
+                w = ZipYazici.Olustur(targetFull);
+                w.EkleBayt(PlanName, ToXml(o));
                 w.Commit();
                 have.Add(PlanName);
             }
@@ -170,11 +178,11 @@ namespace KullaniciYedek
                         try { t = File.GetLastWriteTime(j.Src); } catch { }
                         bool compress = !Util.StoreExt.Contains(Path.GetExtension(j.Src));
                         string name = j.Src;
-                        w.Add(j.Entry, t, src, compress, n => { done += n; P(name, false); }, () => Cancel);
+                        w.Ekle(j.Entry, t, src, compress, n => { done += n; P(name, false); }, () => Cancel);
                     }
                     done = startDone + j.Size;
                     ok++;
-                    if (done - lastCommitBytes > (256L << 20) || commitTimer.ElapsedMilliseconds > 15000 || j.Entry.StartsWith("PST/"))
+                    if (done - lastCommitBytes > (256L << 20) || commitTimer.ElapsedMilliseconds > 15000 || j.Entry.StartsWith(Bolum.Pst + "/"))
                     {
                         w.Commit(); lastCommitBytes = done; commitTimer.Restart();
                     }
@@ -192,7 +200,8 @@ namespace KullaniciYedek
                     HasMailList = have.Contains(MailName) || todo.Any(j => j.Entry == MailName),
                     MailUser = o.MailUser
                 };
-                w.AddBytes(ManifestName, ToXml(man));
+                w.EkleBayt(ManifestName, ToXml(man));
+                w.Bitir();
                 w.Commit();
             }
             catch (OperationCanceledException) { cancelled = true; }
@@ -239,7 +248,7 @@ namespace KullaniciYedek
                     if (!Directory.Exists(dir)) continue;
                     ue.Folders.Add(folder);
                     int before = jobs.Count;
-                    cloud += AddDir(jobs, dir, Util.Entry("U", u.Name, "Files", folder), targetFull, err);
+                    cloud += AddDir(jobs, dir, Util.Entry(Bolum.Kullanicilar, u.Name, Bolum.Dosyalar, folder), targetFull, err);
                     L("  " + u.Name + "\\" + folder + ": " + (jobs.Count - before) + " dosya");
                 }
                 ue.Files = ue.Folders.Count > 0;
@@ -257,7 +266,7 @@ namespace KullaniciYedek
                 if (!Directory.Exists(dir)) { L("  ! Bulunamadı: " + dir); continue; }
                 jobsRoots.Add(rf);
                 int before = jobs.Count;
-                cloud += AddDir(jobs, dir, Util.Entry("R", rf), targetFull, err);
+                cloud += AddDir(jobs, dir, Util.Entry(Bolum.AnaDizin, rf), targetFull, err);
                 L("  " + dir + ": " + (jobs.Count - before) + " dosya");
             }
             if (cloud > 0) L("  Bulutta duran (indirilmemiş) " + cloud + " OneDrive dosyası atlandı.");
@@ -268,7 +277,7 @@ namespace KullaniciYedek
                 var fi = new FileInfo(pst);
                 if (!fi.Exists) { L("  ! PST bulunamadı: " + pst); i++; continue; }
                 string owner = o.Users.Where(u => pst.StartsWith(u.Profile.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)).Select(u => u.Name).FirstOrDefault();
-                var pe = new PstEntry { OriginalPath = fi.FullName, Size = fi.Length, User = owner ?? "", ZipName = Util.Entry("PST", i + "_" + fi.Name) };
+                var pe = new PstEntry { OriginalPath = fi.FullName, Size = fi.Length, User = owner ?? "", ZipName = Util.Entry(Bolum.Pst, i + "_" + fi.Name) };
                 jobsPsts.Add(pe);
                 jobs.Add(new Job { Src = fi.FullName, Size = fi.Length, Entry = pe.ZipName });
                 L("  PST: " + fi.FullName + " (" + Util.FormatSize(fi.Length) + ")");
@@ -300,7 +309,7 @@ namespace KullaniciYedek
             foreach (var f in Util.EnumFiles(dir, BrowserSkip.Skip, err))
             {
                 if (BrowserSkip.SkipFile(f)) continue;
-                jobs.Add(new Job { Src = f.FullName, Size = f.Length, Entry = Util.Entry("U", u.Name, name, Util.Rel(dir, f.FullName)) });
+                jobs.Add(new Job { Src = f.FullName, Size = f.Length, Entry = Util.Entry(Bolum.Kullanicilar, u.Name, name, Util.Rel(dir, f.FullName)) });
             }
             L("  " + u.Name + " " + name + ": " + (jobs.Count - before) + " dosya");
             return jobs.Count > before;
@@ -334,11 +343,15 @@ namespace KullaniciYedek
     {
         public static BackupManifest ReadManifest(string path)
         {
-            if (!Kyd.IsKyd(path)) throw new InvalidDataException("Bu dosya Kullanıcı Yedek dosyası değil.");
-            using (var r = new KydReader(path))
+            if (!ZipYazici.TamamMi(path) && BackupEngine.ReadPlanIfIncomplete(path) != null)
+                throw new InvalidDataException("Bu yedek tamamlanmamış. Yedeği alındığı bilgisayarda programı açıp devam ettir.");
+            YedekOkuyucu r;
+            try { r = new YedekOkuyucu(path); }
+            catch (Exception ex) { throw new InvalidDataException("Yedek açılamadı: " + ex.Message); }
+            using (r)
             {
                 var m = r.Get(BackupEngine.ManifestName);
-                if (m == null) throw new InvalidDataException("Bu yedek tamamlanmamış. Yedeği alındığı bilgisayarda programı açıp devam ettir.");
+                if (m == null) throw new InvalidDataException("Bu dosya Kullanıcı Yedek ile alınmış bir yedek değil.");
                 return FromXml<BackupManifest>(r.ReadAll(m));
             }
         }
@@ -392,37 +405,37 @@ namespace KullaniciYedek
             File.WriteAllBytes(state, ToXml(o));
             Ayar.Yaz("YarimGeriYukle", state);
 
-            using (var rd = new KydReader(o.ZipPath))
+            using (var rd = new YedekOkuyucu(o.ZipPath))
             {
                 var jobs = new List<Job>();
                 var renameDirs = new List<string>();
-                var all = rd.Records;
+                var all = rd.Items;
 
                 foreach (var m in o.Users)
                 {
                     string n = m.Src.Name;
-                    if (m.Files) AddPrefix(jobs, all, Util.Entry("U", n, "Files") + "/", m.TargetProfile);
+                    if (m.Files) AddPrefix(jobs, all, Util.Entry(Bolum.Kullanicilar, n, Bolum.Dosyalar) + "/", m.TargetProfile);
                     if (m.Chrome) AddBrowser(jobs, all, renameDirs, n, "Chrome", Path.Combine(m.TargetProfile, Paths.Chrome));
                     if (m.Edge) AddBrowser(jobs, all, renameDirs, n, "Edge", Path.Combine(m.TargetProfile, Paths.Edge));
                     if (m.Firefox) AddBrowser(jobs, all, renameDirs, n, "Firefox", Path.Combine(m.TargetProfile, Paths.Firefox));
                 }
 
                 foreach (var rm in o.Roots)
-                    AddPrefix(jobs, all, Util.Entry("R", rm.Folder) + "/", rm.Target);
+                    AddPrefix(jobs, all, Util.Entry(Bolum.AnaDizin, rm.Folder) + "/", rm.Target);
 
                 var pstRename = new List<string>();
                 foreach (var p in o.Psts)
                 {
                     var r = rd.Get(p.Pst.ZipName);
                     if (r == null) { L("  ! Yedekte yok: " + p.Pst.ZipName); continue; }
-                    jobs.Add(new Job { Rec = r, Dest = p.Target, Size = r.OrigLen });
+                    jobs.Add(new Job { Rec = r, Dest = p.Target, Size = r.Size });
                     if (File.Exists(p.Target)) pstRename.Add(p.Target);
                 }
 
                 if (!string.IsNullOrEmpty(o.MailDesktop))
                 {
                     var r = rd.Get(BackupEngine.MailName);
-                    if (r != null) jobs.Add(new Job { Rec = r, Dest = Path.Combine(o.MailDesktop, "Mail Hesapları.txt"), Size = r.OrigLen });
+                    if (r != null) jobs.Add(new Job { Rec = r, Dest = Path.Combine(o.MailDesktop, "Mail Hesapları.txt"), Size = r.Size });
                 }
 
                 // Mevcut tarayıcı profillerini ve PST'leri kenara al (yalnız ilk seferde)
@@ -481,7 +494,7 @@ namespace KullaniciYedek
                                         if (Cancel) throw new OperationCanceledException();
                                     }
                                 }
-                                try { File.SetLastWriteTime(j.Dest, new DateTime(j.Rec.Ticks)); } catch { }
+                                try { File.SetLastWriteTime(j.Dest, j.Rec.Time); } catch { }
                                 lw.WriteLine(j.Rec.Name + "|" + j.Dest);
                                 if (commitTimer.ElapsedMilliseconds > 3000) { lw.Flush(); log.Flush(true); commitTimer.Restart(); }
                                 ok++;
@@ -505,7 +518,7 @@ namespace KullaniciYedek
             }
         }
 
-        void AddPrefix(List<Job> jobs, List<Kyd.Rec> all, string prefix, string targetRoot)
+        void AddPrefix(List<Job> jobs, List<YedekOge> all, string prefix, string targetRoot)
         {
             string rootFull = Path.GetFullPath(targetRoot).TrimEnd('\\') + "\\";
             foreach (var r in all)
@@ -515,13 +528,13 @@ namespace KullaniciYedek
                 if (rest.Length == 0) continue;
                 string dest = Path.GetFullPath(Path.Combine(targetRoot, rest));
                 if (!dest.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase)) continue; // güvenlik
-                jobs.Add(new Job { Rec = r, Dest = dest, Size = r.OrigLen });
+                jobs.Add(new Job { Rec = r, Dest = dest, Size = r.Size });
             }
         }
 
-        void AddBrowser(List<Job> jobs, List<Kyd.Rec> all, List<string> renameDirs, string user, string name, string targetDir)
+        void AddBrowser(List<Job> jobs, List<YedekOge> all, List<string> renameDirs, string user, string name, string targetDir)
         {
-            string prefix = Util.Entry("U", user, name) + "/";
+            string prefix = Util.Entry(Bolum.Kullanicilar, user, name) + "/";
             if (!all.Any(r => r.Name.StartsWith(prefix, StringComparison.Ordinal))) return;
             renameDirs.Add(targetDir);
             AddPrefix(jobs, all, prefix, targetDir);
