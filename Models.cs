@@ -8,6 +8,7 @@ namespace KullaniciYedek
         public string Computer;
         public DateTime Date;
         public string AppVersion;
+        public string Customer;
         public int FormatVersion = Bolum.FormatVersion;
         public string MailUser;
         public bool HasMailList;
@@ -53,6 +54,7 @@ namespace KullaniciYedek
         public string Target;
         public string Computer;
         public string MailUser;
+        public string Customer;
     }
 
     public class RestoreUserMap

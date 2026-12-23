@@ -25,6 +25,9 @@ namespace KullaniciYedek
         public bool DeleteOnCancel = true;
         protected Stopwatch sw = Stopwatch.StartNew();
         protected long done, total;
+        public readonly List<string> Atlanan = new List<string>();
+        public string RaporYolu;
+        public volatile bool Basarili;
 
         protected void L(string s) { if (Log != null) Log(s); }
 
@@ -168,6 +171,7 @@ namespace KullaniciYedek
                     catch (Exception ex)
                     {
                         fail++; done += j.Size;
+                        Atlanan.Add(j.Src + "  →  " + ex.Message);
                         L("  ! Atlandı: " + j.Src + " → " + ex.Message);
                         continue;
                     }
@@ -188,8 +192,18 @@ namespace KullaniciYedek
                     }
                 }
 
+                string rapor = Rapor(o, jobs.Count, ok, fail, total, todo);
+                w.EkleBayt("_yedek/rapor.txt", Encoding.UTF8.GetBytes(rapor));
+                try
+                {
+                    RaporYolu = Path.Combine(Path.GetDirectoryName(targetFull), Path.GetFileNameWithoutExtension(targetFull) + "_rapor.txt");
+                    File.WriteAllText(RaporYolu, rapor, new UTF8Encoding(true));
+                }
+                catch { RaporYolu = null; }
+
                 var man = new BackupManifest
                 {
+                    Customer = o.Customer,
                     Computer = o.Computer ?? Environment.MachineName,
                     Date = DateTime.Now,
                     AppVersion = typeof(BackupEngine).Assembly.GetName().Version.ToString(),
@@ -224,8 +238,46 @@ namespace KullaniciYedek
             }
             Ayar.Yaz("YarimYedek", "");
             P("", true);
+            Basarili = true;
             L("BİTTİ. " + ok + " dosya yazıldı" + (fail > 0 ? ", " + fail + " dosya atlandı" : "") + ".");
             L("Yedek: " + targetFull + " (" + Util.FormatSize(new FileInfo(targetFull).Length) + ")");
+            if (RaporYolu != null) L("Rapor: " + RaporYolu);
+        }
+
+        string Rapor(BackupOptions o, int dosya, int ok, int fail, long toplam, List<Job> todo)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("Kullanıcı Yedek — yedek raporu");
+            sb.AppendLine("Hazırlayan program: Kullanıcı Yedek " + typeof(BackupEngine).Assembly.GetName().Version.ToString(3));
+            sb.AppendLine("Tarih        : " + DateTime.Now.ToString("dd.MM.yyyy HH:mm"));
+            sb.AppendLine("Bilgisayar   : " + (o.Computer ?? Environment.MachineName));
+            if (!string.IsNullOrEmpty(o.Customer)) sb.AppendLine("Müşteri      : " + o.Customer);
+            sb.AppendLine("Yedek dosyası: " + o.Target);
+            sb.AppendLine("Toplam       : " + dosya + " dosya, " + Util.FormatSize(toplam));
+            sb.AppendLine("Bu oturumda yazılan: " + ok + " dosya" + (fail > 0 ? ", atlanan: " + fail : ""));
+            sb.AppendLine();
+            foreach (var u in jobsUsers)
+            {
+                sb.AppendLine("Kullanıcı: " + u.Name);
+                if (u.Folders.Count > 0) sb.AppendLine("  Klasörler : " + string.Join(", ", u.Folders));
+                var br = new List<string>();
+                if (u.Chrome) br.Add("Chrome"); if (u.Edge) br.Add("Edge"); if (u.Firefox) br.Add("Firefox");
+                if (br.Count > 0) sb.AppendLine("  Tarayıcı  : " + string.Join(", ", br));
+            }
+            if (jobsRoots.Count > 0) sb.AppendLine("Ana dizin klasörleri (" + o.RootDrive + "): " + string.Join(", ", jobsRoots));
+            if (jobsPsts.Count > 0)
+            {
+                sb.AppendLine("Outlook PST:");
+                foreach (var p in jobsPsts) sb.AppendLine("  " + p.OriginalPath + "  (" + Util.FormatSize(p.Size) + ")");
+            }
+            sb.AppendLine("Mail hesap listesi: " + (todo.Any(j => j.Entry == MailName) ? "alındı" : "yok"));
+            if (Atlanan.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("ATLANAN DOSYALAR (" + Atlanan.Count + "):");
+                foreach (var a in Atlanan) sb.AppendLine("  " + a);
+            }
+            return sb.ToString();
         }
 
         List<Job> BuildJobs(BackupOptions o, string targetFull)
@@ -514,6 +566,7 @@ namespace KullaniciYedek
 
                 P("", true);
                 ClearState(state);
+                Basarili = true;
                 L("BİTTİ. " + ok + " dosya geri yüklendi" + (fail > 0 ? ", " + fail + " dosya yazılamadı" : "") + ".");
             }
         }

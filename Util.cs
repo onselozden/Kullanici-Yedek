@@ -192,6 +192,88 @@ namespace KullaniciYedek
             }
         }
 
+        // Klasör boyutu (PST/OST, buluttaki dosyalar ve isteğe bağlı atlananlar hariç)
+        public static long DirSize(string dir, Func<DirectoryInfo, bool> skipDir, Func<FileInfo, bool> skipFile, Func<bool> cancel)
+        {
+            long t = 0;
+            if (!Directory.Exists(dir)) return 0;
+            foreach (var f in EnumFiles(dir, skipDir, null))
+            {
+                if (cancel != null && cancel()) return t;
+                string ext = f.Extension;
+                if (ext.Equals(".pst", StringComparison.OrdinalIgnoreCase) || ext.Equals(".ost", StringComparison.OrdinalIgnoreCase)) continue;
+                if (IsCloudOnly(f)) continue;
+                if (skipFile != null && skipFile(f)) continue;
+                try { t += f.Length; } catch { }
+            }
+            return t;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern bool GetDiskFreeSpaceEx(string dir, out ulong freeAvail, out ulong total, out ulong totalFree);
+
+        // Hedefteki boş alan (NAS dahil); bilinmiyorsa -1
+        public static long BosAlan(string path)
+        {
+            try
+            {
+                string p = path;
+                while (!string.IsNullOrEmpty(p) && !Directory.Exists(p)) p = Path.GetDirectoryName(p);
+                if (string.IsNullOrEmpty(p)) return -1;
+                ulong a, b, c;
+                if (GetDiskFreeSpaceEx(p.EndsWith("\\") ? p : p + "\\", out a, out b, out c)) return (long)a;
+            }
+            catch { }
+            return -1;
+        }
+
+        [DllImport("advapi32.dll", SetLastError = true)]
+        static extern bool OpenProcessToken(IntPtr h, uint acc, out IntPtr tok);
+        [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        static extern bool LookupPrivilegeValue(string sys, string name, out long luid);
+        [StructLayout(LayoutKind.Sequential, Pack = 1)]
+        struct TokPriv { public int Count; public long Luid; public int Attr; }
+        [DllImport("advapi32.dll", SetLastError = true)]
+        static extern bool AdjustTokenPrivileges(IntPtr tok, bool disAll, ref TokPriv st, int len, IntPtr prev, IntPtr relen);
+        [DllImport("user32.dll", SetLastError = true)]
+        static extern bool ExitWindowsEx(uint flags, uint reason);
+
+        // Bilgisayarı kapat (komut satırı kullanmadan)
+        public static void Kapat()
+        {
+            try
+            {
+                if (IsPE)
+                {
+                    Process.Start(new ProcessStartInfo("wpeutil", "shutdown") { UseShellExecute = false, CreateNoWindow = true });
+                    return;
+                }
+                IntPtr tok;
+                OpenProcessToken(Process.GetCurrentProcess().Handle, 0x28, out tok);
+                var tp = new TokPriv { Count = 1, Attr = 2 };
+                LookupPrivilegeValue(null, "SeShutdownPrivilege", out tp.Luid);
+                AdjustTokenPrivileges(tok, false, ref tp, 0, IntPtr.Zero, IntPtr.Zero);
+                ExitWindowsEx(0x8 | 0x4, 0x80000000);
+            }
+            catch { }
+        }
+
+        public static string DosyaAdi(string s)
+        {
+            if (string.IsNullOrWhiteSpace(s)) return "";
+            foreach (var c in Path.GetInvalidFileNameChars()) s = s.Replace(c, '_');
+            return s.Trim().Replace(' ', '_');
+        }
+
+        public static string SureYaz(double sn)
+        {
+            if (double.IsNaN(sn) || double.IsInfinity(sn) || sn < 0) return "—";
+            var t = TimeSpan.FromSeconds(sn);
+            if (t.TotalHours >= 1) return (int)t.TotalHours + " sa " + t.Minutes + " dk";
+            if (t.TotalMinutes >= 1) return t.Minutes + " dk " + t.Seconds + " sn";
+            return t.Seconds + " sn";
+        }
+
         public static string Rel(string root, string full)
         {
             string r = root.TrimEnd('\\') + "\\";

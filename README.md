@@ -12,29 +12,32 @@ Mail hesapları için `mailpv.exe` (NirSoft Mail PassView) exe'nin yanına konma
 
 ## Özellikler
 
-### Yedekle
-- **Kullanıcı seçimi:** Bilgisayardaki Windows kullanıcıları listelenir, bir veya birden fazlası seçilir.
-- **Klasör seçimi:** Her kullanıcının klasörleri ayrı listelenir. Masaüstü, Belgeler, İndirilenler, Resimler, Videolar, Müzik, Sık Kullanılanlar varsayılan işaretli gelir. AppData yedeklenmez.
-- **C:\ ana dizin klasörleri:** C:\ altındaki sistem dışı klasörler listelenir, istenenler işaretlenir. Yedekte kullanıcı dosyalarından **ayrı bölümde** tutulur, geri yüklemede kendi yerine konur.
-- **Tarayıcılar:** Chrome, Edge, Firefox profilleri. Yer imleri, eklentiler, ayarlar alınır; **önbellek ve geçmiş alınmaz**. Firefox kayıtlı şifreleri de gelir.
-- **Outlook PST:** Belgeler, Masaüstü, OneDrive ve `AppData\Local|Roaming\Microsoft\Outlook` taranır.
-  - Bulunan her dosya türü, adı, konumu ve boyutuyla listelenir; her PST için yedeklensin / yedeklenmesin seçilir.
-  - OST dosyaları "OST – yedeklenmez" olarak gri gösterilir.
-  - Başka yerdeki PST'ler "PST ekle" ile eklenir.
-- **Mail hesapları:** `mailpv.exe` yanındaysa hesaplar ve şifreler yedeğe eklenir (programı çalıştıran kullanıcının hesapları; PE'de alınamaz).
-- **Açık programlar:** Outlook / Chrome / Edge / Firefox açıksa kapatılsın mı diye sorar.
-- **Tek dosya, standart ZIP:** Her şey tek `.zip` dosyasına yazılır. Çift tıklayınca Windows'ta açılır (7-Zip / WinRAR da açar); içinde `Kullanıcılar`, `Ana Dizin`, `Outlook PST`, `Mail` klasörleri görünür. Varsayılan konum exe'nin yanındaki `Yedekler` klasörüdür (NAS'tan çalışınca yedek doğrudan NAS'a gider).
-- Zaten sıkıştırılmış dosyalar (fotoğraf, video, arşiv) sıkıştırılmadan eklenir.
-- Kullanımdaki dosyalar ve indirilmemiş OneDrive dosyaları atlanır, kayıtta gösterilir.
+Açılışta iki büyük kart var: **Yedekle** ve **Geri Yükle**. İkisi de adım adım ilerleyen bir sihirbaz.
 
-### Geri Yükle
-- Yedek açılır; bilgisayar adı, tarih, kullanıcı, PST ve ana dizin klasörü sayısı gösterilir.
-- **Kullanıcı eşleme:** Yedekteki her kullanıcı bu bilgisayardaki bir kullanıcıya eşlenir (aynı isim otomatik seçilir). Hedef kullanıcının en az bir kez oturum açmış olması gerekir.
-- Her kullanıcı için Dosyalar / Chrome / Edge / Firefox ayrı ayrı seçilir.
-- **Tarayıcılar:** Mevcut profil silinmez, `.eski_<tarih>` olarak kenara alınır.
-- **PST:** Eski konumuna konur. Kullanıcı adı / sürücü değiştiyse yol otomatik düzeltilir; konum elle değiştirilebilir. Aynı isimde dosya varsa eskisi `.eski_<tarih>` olarak kenara alınır. Outlook'a ekleme / hesap kurulumu elle yapılır.
-- **Ana dizin klasörleri:** Eski yerine (`C:\Klasör`) konur, konum değiştirilebilir.
-- **Mail listesi:** Hedef kullanıcının masaüstüne `Mail Hesapları.txt` olarak konur.
+### Yedekle (5 adım)
+1. **Kullanıcı** — Windows kullanıcıları seçilir (PE'de Windows sürücüsü de). İsteğe bağlı **müşteri / firma adı** yazılır; yedek `Yedekler\<müşteri>` klasörüne kaydedilir, dosya adına eklenir.
+2. **Ne yedeklensin** — Bölümler, her birinin **boyutuyla** (arka planda hesaplanır), "Ayrıntı" ile içi düzenlenir:
+   - **Kullanıcı klasörleri** (Masaüstü, Belgeler, İndirilenler, Resimler… varsayılan işaretli; AppData hariç)
+   - **Outlook PST** — Belgeler, Masaüstü, OneDrive ve `AppData\Local|Roaming\Microsoft\Outlook` taranır; her PST konumu ve boyutuyla listelenir, yedeklensin/yedeklenmesin seçilir; OST'ler "OST – yedeklenmez" diye gösterilir; başka yerdeki PST elle eklenir.
+   - **Tarayıcılar** — Chrome, Edge, Firefox (yer imleri, eklentiler, ayarlar; geçmiş ve önbellek alınmaz; Firefox şifreleri gelir)
+   - **C:\ ana dizin klasörleri** — sistem dışı klasörler, yedekte ayrı bölümde
+   - **Mail hesapları** — `mailpv.exe` yanındaysa (PE'de alınamaz)
+3. **Nereye** — klasör ve dosya adı; **hedefteki boş alan** seçilen boyutla karşılaştırılır, yetmeyecekse uyarır. **Bitince bilgisayarı kapat** seçeneği (60 sn geri sayım, iptal edilebilir).
+4. **Özet** — seçilenlerin listesi ve toplam boyut, **Başlat**.
+5. **İlerleme** — yüzde, hız, kalan süre, o an işlenen dosya; ayrıntılı kayıt açılıp kapanır. Bitince **Klasörü aç** / **Raporu aç**.
+
+**Rapor:** Yedeğin yanına `<ad>_rapor.txt` yazılır (ne alındı, atlanan dosyalar); aynısı zip içinde `_yedek\rapor.txt`.
+
+**Tek dosya, standart ZIP:** Çift tıklayınca Windows'ta açılır (7-Zip / WinRAR da açar); içinde `Kullanıcılar`, `Ana Dizin`, `Outlook PST`, `Mail` klasörleri görünür. Varsayılan konum exe'nin yanındaki `Yedekler` klasörü (NAS'tan çalışınca yedek doğrudan NAS'a gider).
+
+### Geri Yükle (5 adım)
+1. **Yedek dosyası** — seçilir; bilgisayar, tarih, müşteri, içerik özeti gösterilir.
+2. **Kullanıcılar** — yedekteki kullanıcılar bu PC'deki kullanıcılarla otomatik eşlenir (aynı isim), istenirse değiştirilir.
+3. **Ne geri yüklensin** — kullanıcı başına Dosyalar / Chrome / Edge / Firefox; PST'ler ve ana dizin klasörleri konacakları yerle (düzenlenebilir); mail listesi masaüstüne.
+4. **Özet** — Başlat (bitince kapat seçeneği).
+5. **İlerleme**.
+
+Var olan tarayıcı profilleri ve aynı isimli PST'ler silinmez, `.eski_<tarih>` olarak kenara alınır.
 
 ### Kaldığı yerden devam
 - Yedek her dosya bitince tamamlanmış olarak işaretlenir; devam ederken son yazılan dosyalar CRC ile doğrulanır. Elektrik kesilir, bilgisayar kapanır ya da "Durdur" denirse, program tekrar açılınca **"Yarım kalmış bir yedek var, devam edilsin mi?"** diye sorar, yazılmış dosyaları atlayıp devam eder.
@@ -48,13 +51,13 @@ Mail hesapları için `mailpv.exe` (NirSoft Mail PassView) exe'nin yanına konma
 
 ### Görünüm
 - **Tema** menüsü: Beyaz (açık) / Siyah (koyu). Seçim kaydedilir.
+- Pencere ekrana göre kendini küçültür, boyutlandırılabilir; sayfalar gerekirse kaydırılır.
 - **Hakkında**: logo, sürüm, "Hazırlayan: Önsel Özden".
 
 ## Notlar
 - Yönetici olarak çalışır.
 - Chrome/Edge kayıtlı şifreleri Windows'a (DPAPI) bağlı olduğundan format sonrası açılmaz.
 - Uzun dosya yolları ve çok büyük yedekler desteklenir.
-- Pencere ekrana göre kendini küçültür, boyutlandırılabilir ve tam ekran yapılabilir; ekran çok küçükse kaydırma çubuğu çıkar.
 
 ## Derleme
 GitHub Actions her `main` push'unda iki exe'yi derler ve csproj'daki sürümle (`<Version>`) release'i oluşturur/günceller.
