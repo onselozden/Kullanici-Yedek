@@ -5,8 +5,8 @@
 Format öncesi kullanıcı verilerini **tek bir ZIP dosyasına** alan, format sonrası aynı programla geri yükleyen Windows programı. **Elektrik kesilirse kaldığı yerden devam eder.**
 
 **İndir:** [Releases](../../releases/latest)
-- `KullaniciYedek.exe` — Windows'ta / NAS'tan çalıştırmak için (küçük, .NET Framework 4.8)
-- `KullaniciYedek-PE.exe` — PE'de çalıştırmak için (.NET gerektirmez, büyük)
+- `KullaniciYedek.zip` — Windows'ta / NAS'tan çalıştırmak için (küçük, .NET Framework 4.8)
+- `KullaniciYedek-PE.zip` — PE'de çalıştırmak için (.NET gerektirmez, büyük)
 
 Mail hesapları için `mailpv.exe` (NirSoft Mail PassView) exe'nin yanına konmalı.
 

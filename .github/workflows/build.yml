@@ -26,6 +26,11 @@ jobs:
         run: |
           $v = ([xml](Get-Content KullaniciYedek.csproj)).Project.PropertyGroup.Version
           "tag=v$v" >> $env:GITHUB_OUTPUT
+      - name: Zip
+        shell: pwsh
+        run: |
+          Compress-Archive -Path out/KullaniciYedek.exe -DestinationPath KullaniciYedek.zip -Force
+          Compress-Archive -Path outpe/KullaniciYedek-PE.exe -DestinationPath KullaniciYedek-PE.zip -Force
       - uses: actions/upload-artifact@v4
         with:
           name: KullaniciYedek
@@ -39,10 +44,10 @@ jobs:
           name: Kullanıcı Yedek ${{ steps.ver.outputs.tag }}
           make_latest: true
           files: |
-            out/KullaniciYedek.exe
-            outpe/KullaniciYedek-PE.exe
+            KullaniciYedek.zip
+            KullaniciYedek-PE.zip
           body: |
             Kullanıcı Yedek ${{ steps.ver.outputs.tag }}
-            - KullaniciYedek.exe: Windows / NAS'tan çalıştırmak için (küçük, .NET Framework 4.8)
-            - KullaniciYedek-PE.exe: PE için (.NET gerektirmez, büyük)
+            - KullaniciYedek.zip: Windows / NAS'tan çalıştırmak için (küçük, .NET Framework 4.8)
+            - KullaniciYedek-PE.zip: PE için (.NET gerektirmez, büyük)
             Mail hesapları için mailpv.exe'yi exe'nin yanına koyun. Yedekler varsayılan olarak exe'nin yanındaki "Yedekler" klasörüne yazılır.
