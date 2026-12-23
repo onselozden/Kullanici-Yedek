@@ -37,6 +37,13 @@ jobs:
           path: |
             out/KullaniciYedek.exe
             outpe/KullaniciYedek-PE.exe
+      - name: Eski exe dosyalarını release'den kaldır
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete-asset ${{ steps.ver.outputs.tag }} KullaniciYedek.exe -y 2>$null; $global:LASTEXITCODE = 0
+          gh release delete-asset ${{ steps.ver.outputs.tag }} KullaniciYedek-PE.exe -y 2>$null; $global:LASTEXITCODE = 0
       - name: Release
         uses: softprops/action-gh-release@v2
         with:
