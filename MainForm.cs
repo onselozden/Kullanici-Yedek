@@ -13,13 +13,14 @@ namespace KullaniciYedek
 {
     class FolderItem
     {
-        public string User, Name;
+        public string User, Rel, Canon, Etiket;
+        public bool OneDrive;
+        public List<string> Haric = new List<string>();
         public Func<string, string> Boyut;
         public override string ToString()
         {
-            string tr, ad = MainForm.TrNames.TryGetValue(Name, out tr) ? Name + " (" + tr + ")" : Name;
-            string b = Boyut != null ? Boyut("F|" + User + "|" + Name) : "";
-            return User + "  ›  " + ad + (b.Length > 0 ? "     " + b : "");
+            string b = Boyut != null ? Boyut("F|" + User + "|" + Rel) : "";
+            return User + "  ›  " + Etiket + (b.Length > 0 ? "     " + b : "");
         }
     }
 
@@ -359,7 +360,7 @@ namespace KullaniciYedek
             {
                 if (loading) return;
                 var fi = (FolderItem)clbFolders.Items[e.Index];
-                if (e.NewValue == CheckState.Checked) folderChecks[fi.User].Add(fi.Name); else folderChecks[fi.User].Remove(fi.Name);
+                if (e.NewValue == CheckState.Checked) folderChecks[fi.User].Add(fi.Rel); else folderChecks[fi.User].Remove(fi.Rel);
                 BeginInvoke((Action)ToplamGuncelle);
             };
             bKlasor = new BolumKutusu("Kullanıcı klasörleri", "Masaüstü, Belgeler, İndirilenler, Resimler… (AppData hariç)", clbFolders, 200);
@@ -448,15 +449,21 @@ namespace KullaniciYedek
 
             loading = true;
             clbFolders.Items.Clear();
+            var odKullanici = new List<string>();
             foreach (var u in CheckedUsers())
             {
                 EnsureFolders(u);
-                foreach (var f in GetFolders(u))
+                var kl = KlasorListesi(u);
+                var od = kl.Where(f => f.OneDrive && f.Canon != f.Rel).Select(f => f.Canon).ToList();
+                if (od.Count > 0) odKullanici.Add(u + ": " + string.Join(", ", od.Select(c => { string tr; return TrNames.TryGetValue(c, out tr) ? tr : c; })));
+                foreach (var f in kl)
                 {
-                    int i = clbFolders.Items.Add(new FolderItem { User = u, Name = f, Boyut = BoyutYazi });
-                    if (folderChecks[u].Contains(f)) clbFolders.SetItemChecked(i, true);
+                    f.Boyut = BoyutYazi;
+                    int i = clbFolders.Items.Add(f);
+                    if (folderChecks[u].Contains(f.Rel)) clbFolders.SetItemChecked(i, true);
                 }
             }
+            oneDriveBilgi = odKullanici.Count == 0 ? null : "OneDrive açık (" + string.Join("; ", odKullanici) + " OneDrive'da) — geri yüklerken normal klasörlere konur";
             clbRoot.Items.Clear();
             foreach (var r in Util.GetRootFolders(Util.WinDrive))
             {
@@ -465,7 +472,7 @@ namespace KullaniciYedek
             }
             loading = false;
             bKok.Chk.Text = Util.WinDrive + " ana dizin klasörleri";
-            bKlasor.Aciklama.Text = CheckedUsers().Count == 0 ? "Kullanıcı seçilmedi" : "Masaüstü, Belgeler, İndirilenler, Resimler… (AppData hariç)";
+            KlasorAciklama();
             ScanPst();
             BoyutlariHesapla();
         }
@@ -474,26 +481,44 @@ namespace KullaniciYedek
         {
             if (folderChecks.ContainsKey(user)) return;
             var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var f in GetFolders(user))
-                if (DefaultFolders.Contains(f, StringComparer.OrdinalIgnoreCase)) set.Add(f);
+            foreach (var f in KlasorListesi(user))
+                if (DefaultFolders.Contains(f.Canon, StringComparer.OrdinalIgnoreCase) || f.OneDrive) set.Add(f.Rel);
             folderChecks[user] = set;
         }
 
-        static List<string> GetFolders(string user)
+        // Kullanıcının klasörleri; OneDrive'a taşınmış Masaüstü/Belgeler/Resimler normal adlarıyla gösterilir
+        static List<FolderItem> KlasorListesi(string user)
         {
-            var list = new List<string>();
-            try
+            var list = new List<FolderItem>();
+            string prof = Util.ProfileOf(user);
+            DirectoryInfo[] dirs;
+            try { dirs = new DirectoryInfo(prof).GetDirectories(); } catch { return list; }
+            foreach (var d in dirs.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase))
             {
-                foreach (var d in new DirectoryInfo(Util.ProfileOf(user)).GetDirectories())
+                if (Util.IsLinkDir(d)) continue;
+                if ((d.Attributes & FileAttributes.Hidden) != 0) continue;
+                if (d.Name.Equals("AppData", StringComparison.OrdinalIgnoreCase)) continue;
+                if (Util.OneDriveAdi(d.Name))
                 {
-                    if (Util.IsReparse(d)) continue;
-                    if ((d.Attributes & FileAttributes.Hidden) != 0) continue;
-                    if (d.Name.Equals("AppData", StringComparison.OrdinalIgnoreCase)) continue;
-                    list.Add(d.Name);
+                    var haric = new List<string>();
+                    DirectoryInfo[] subs;
+                    try { subs = d.GetDirectories(); } catch { subs = new DirectoryInfo[0]; }
+                    foreach (var sd in subs.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase))
+                    {
+                        string canon = Util.BilinenKlasor(sd.Name);
+                        if (canon == null) continue;
+                        haric.Add(sd.Name);
+                        string tr;
+                        list.Add(new FolderItem { User = user, Rel = d.Name + "\\" + sd.Name, Canon = canon, OneDrive = true,
+                            Etiket = (TrNames.TryGetValue(canon, out tr) ? tr : canon) + "  (OneDrive'da: " + d.Name + "\\" + sd.Name + ")" });
+                    }
+                    list.Add(new FolderItem { User = user, Rel = d.Name, Canon = d.Name, OneDrive = true, Haric = haric,
+                        Etiket = d.Name + "  (OneDrive'daki diğer dosyalar)" });
+                    continue;
                 }
+                string t;
+                list.Add(new FolderItem { User = user, Rel = d.Name, Canon = d.Name, Etiket = TrNames.TryGetValue(d.Name, out t) ? d.Name + " (" + t + ")" : d.Name });
             }
-            catch { }
-            list.Sort(StringComparer.OrdinalIgnoreCase);
             return list;
         }
 
@@ -549,14 +574,43 @@ namespace KullaniciYedek
         }
 
         // ---- Boyut hesabı (arka planda) ----
-        readonly ConcurrentDictionary<string, long> boyutlar = new ConcurrentDictionary<string, long>();
+        readonly ConcurrentDictionary<string, Util.Boyut> boyutlar = new ConcurrentDictionary<string, Util.Boyut>();
+        string oneDriveBilgi;
         volatile bool boyutIptal;
         Thread boyutThread;
 
         string BoyutYazi(string key)
         {
-            long v;
-            return boyutlar.TryGetValue(key, out v) ? Util.FormatSize(v) : "…";
+            Util.Boyut v;
+            if (!boyutlar.TryGetValue(key, out v)) return "…";
+            return Util.FormatSize(v.Toplam) + (v.BulutAdet > 0 ? "   (+ bulutta " + v.BulutAdet + " dosya, " + Util.FormatSize(v.BulutBoyut) + " — alınmaz)" : "");
+        }
+
+        void KlasorAciklama()
+        {
+            if (CheckedUsers().Count == 0) { bKlasor.Aciklama.Text = "Kullanıcı seçilmedi"; return; }
+            bool eksik; long ba, bb;
+            SeciliBulut(out ba, out bb, out eksik);
+            string t = oneDriveBilgi ?? "Masaüstü, Belgeler, İndirilenler, Resimler… (AppData hariç)";
+            if (ba > 0) t += "   ·   Bulutta, indirilmemiş " + ba + " dosya (" + Util.FormatSize(bb) + ") alınmayacak";
+            bKlasor.Aciklama.Text = t;
+            bKlasor.Aciklama.ForeColor = ba > 0 ? tema.Hata : tema.Soluk;
+        }
+
+        void SeciliBulut(out long adet, out long boyut, out bool eksik)
+        {
+            adet = boyut = 0; eksik = false;
+            if (!bKlasor.Chk.Checked) return;
+            foreach (var u in CheckedUsers())
+            {
+                HashSet<string> set;
+                if (!folderChecks.TryGetValue(u, out set)) continue;
+                foreach (var f in set)
+                {
+                    Util.Boyut v;
+                    if (boyutlar.TryGetValue("F|" + u + "|" + f, out v)) { adet += v.BulutAdet; boyut += v.BulutBoyut; } else eksik = true;
+                }
+            }
         }
 
         void BoyutlariHesapla()
@@ -564,26 +618,28 @@ namespace KullaniciYedek
             boyutIptal = true;
             if (boyutThread != null) boyutThread.Join(2000);
             boyutIptal = false;
-            var isler = new List<KeyValuePair<string, Func<long>>>();
+            var isler = new List<KeyValuePair<string, Func<Util.Boyut>>>();
             foreach (var u in CheckedUsers())
             {
                 string prof = Util.ProfileOf(u);
-                foreach (var f in GetFolders(u))
+                foreach (var f in KlasorListesi(u))
                 {
-                    string dir = Path.Combine(prof, f);
-                    isler.Add(new KeyValuePair<string, Func<long>>("F|" + u + "|" + f, () => Util.DirSize(dir, null, null, () => boyutIptal)));
+                    string dir = Path.Combine(prof, f.Rel);
+                    var haric = new HashSet<string>(f.Haric.Select(h => Path.Combine(dir, h)), StringComparer.OrdinalIgnoreCase);
+                    Func<DirectoryInfo, bool> skip = haric.Count > 0 ? (Func<DirectoryInfo, bool>)(d => haric.Contains(d.FullName)) : null;
+                    isler.Add(new KeyValuePair<string, Func<Util.Boyut>>("F|" + u + "|" + f.Rel, () => Util.DirSize(dir, skip, null, () => boyutIptal)));
                 }
                 foreach (var br in new[] { "Chrome", "Edge", "Firefox" })
                 {
                     string rel = br == "Chrome" ? Paths.Chrome : br == "Edge" ? Paths.Edge : Paths.Firefox;
                     string dir = Path.Combine(prof, rel);
-                    isler.Add(new KeyValuePair<string, Func<long>>("B|" + u + "|" + br, () => Util.DirSize(dir, BrowserSkip.Skip, BrowserSkip.SkipFile, () => boyutIptal)));
+                    isler.Add(new KeyValuePair<string, Func<Util.Boyut>>("B|" + u + "|" + br, () => Util.DirSize(dir, BrowserSkip.Skip, BrowserSkip.SkipFile, () => boyutIptal)));
                 }
             }
             foreach (var r in Util.GetRootFolders(Util.WinDrive))
             {
                 string dir = Path.Combine(Util.WinDrive, r);
-                isler.Add(new KeyValuePair<string, Func<long>>("R|" + r, () => Util.DirSize(dir, null, null, () => boyutIptal)));
+                isler.Add(new KeyValuePair<string, Func<Util.Boyut>>("R|" + r, () => Util.DirSize(dir, null, null, () => boyutIptal)));
             }
             isler = isler.OrderBy(k => BoyutSecili(k.Key) ? 0 : 1).ToList();
             boyutThread = new Thread(() =>
@@ -593,7 +649,7 @@ namespace KullaniciYedek
                 {
                     if (boyutIptal) return;
                     if (boyutlar.ContainsKey(k.Key)) continue;
-                    long v = 0;
+                    Util.Boyut v = new Util.Boyut();
                     try { v = k.Value(); } catch { }
                     if (boyutIptal) return;
                     boyutlar[k.Key] = v;
@@ -617,18 +673,19 @@ namespace KullaniciYedek
             clbFolders.Refresh();
             clbRoot.Refresh();
             ToplamGuncelle();
+            KlasorAciklama();
         }
 
         long SecimBoyutu(out bool eksik, out long klasor, out long pst, out long tarayici, out long kok)
         {
             eksik = false; klasor = pst = tarayici = kok = 0;
-            long v;
+            Util.Boyut v;
             if (bKlasor.Chk.Checked)
                 foreach (var u in CheckedUsers())
                 {
                     HashSet<string> set;
                     if (!folderChecks.TryGetValue(u, out set)) continue;
-                    foreach (var f in set) { if (boyutlar.TryGetValue("F|" + u + "|" + f, out v)) klasor += v; else eksik = true; }
+                    foreach (var f in set) { if (boyutlar.TryGetValue("F|" + u + "|" + f, out v)) klasor += v.Toplam; else eksik = true; }
                 }
             if (bPst.Chk.Checked)
                 foreach (ListViewItem it in lvPst.Items) { var pi = (PstItem)it.Tag; if (!pi.IsOst && it.Checked) pst += pi.Size; }
@@ -638,10 +695,10 @@ namespace KullaniciYedek
                     {
                         bool on = br == "Chrome" ? chkChrome.Checked : br == "Edge" ? chkEdge.Checked : chkFirefox.Checked;
                         if (!on) continue;
-                        if (boyutlar.TryGetValue("B|" + u + "|" + br, out v)) tarayici += v; else eksik = true;
+                        if (boyutlar.TryGetValue("B|" + u + "|" + br, out v)) tarayici += v.Toplam; else eksik = true;
                     }
             if (bKok.Chk.Checked)
-                foreach (var r in rootChecks) { if (boyutlar.TryGetValue("R|" + r, out v)) kok += v; else eksik = true; }
+                foreach (var r in rootChecks) { if (boyutlar.TryGetValue("R|" + r, out v)) kok += v.Toplam; else eksik = true; }
             return klasor + pst + tarayici + kok;
         }
 
@@ -669,7 +726,7 @@ namespace KullaniciYedek
             top = 0; bool eksik = false;
             var users = CheckedUsers();
             if (users.Count == 0) return "";
-            foreach (var u in users) { long v; if (boyutlar.TryGetValue("B|" + u + "|" + br, out v)) top += v; else eksik = true; }
+            foreach (var u in users) { Util.Boyut v; if (boyutlar.TryGetValue("B|" + u + "|" + br, out v)) top += v.Toplam; else eksik = true; }
             return eksik ? "…" : Util.FormatSize(top);
         }
 
@@ -808,7 +865,11 @@ namespace KullaniciYedek
             foreach (var u in users)
             {
                 EnsureFolders(u);
-                o.Users.Add(new UserSel { Name = u, Profile = Util.ProfileOf(u), Folders = bKlasor.Chk.Checked ? folderChecks[u].ToList() : new List<string>() });
+                var us = new UserSel { Name = u, Profile = Util.ProfileOf(u) };
+                if (bKlasor.Chk.Checked)
+                    foreach (var f in KlasorListesi(u).Where(f => folderChecks[u].Contains(f.Rel)))
+                        us.Klasorler.Add(new KlasorSec { Rel = f.Rel, Canon = f.Canon, Haric = f.Haric });
+                o.Users.Add(us);
             }
             return o;
         }
@@ -822,11 +883,14 @@ namespace KullaniciYedek
             if (o.Customer.Length > 0) sb.AppendLine("Müşteri:  " + o.Customer);
             sb.AppendLine("Kullanıcılar:  " + (o.Users.Count == 0 ? "—" : string.Join(", ", o.Users.Select(u => u.Name))));
             sb.AppendLine();
-            if (o.Users.Any(u => u.Folders.Count > 0))
+            if (o.Users.Any(u => u.Klasorler.Count > 0))
             {
                 sb.AppendLine("Kullanıcı klasörleri  (" + Util.FormatSize(k) + ")");
-                foreach (var u in o.Users.Where(u => u.Folders.Count > 0))
-                    sb.AppendLine("   " + u.Name + ":  " + string.Join(", ", u.Folders.Select(f => { string tr; return TrNames.TryGetValue(f, out tr) ? tr : f; })));
+                foreach (var u in o.Users.Where(u => u.Klasorler.Count > 0))
+                    sb.AppendLine("   " + u.Name + ":  " + string.Join(", ", u.Klasorler.Select(f => { string tr; string ad = TrNames.TryGetValue(f.Canon, out tr) ? tr : f.Canon; return f.Rel != f.Canon ? ad + " (OneDrive)" : ad; })));
+                long ba, bb; bool be;
+                SeciliBulut(out ba, out bb, out be);
+                if (ba > 0) sb.AppendLine("   Bulutta, indirilmemiş " + ba + " dosya (" + Util.FormatSize(bb) + ") alınmayacak — raporda listelenecek.");
             }
             if (o.Psts.Count > 0)
             {
@@ -1095,7 +1159,7 @@ namespace KullaniciYedek
                 {
                     string oldRoot = ue.ProfilePath.TrimEnd('\\') + "\\";
                     if (pe.OriginalPath.StartsWith(oldRoot, StringComparison.OrdinalIgnoreCase))
-                        target = Path.Combine(Util.ProfileOf(dst), pe.OriginalPath.Substring(oldRoot.Length));
+                        target = Path.Combine(Util.ProfileOf(dst), Util.OneDriveNormal(pe.OriginalPath.Substring(oldRoot.Length)));
                 }
                 else
                 {
@@ -1327,8 +1391,11 @@ namespace KullaniciYedek
             {
                 prg.Value = 1000; lblYuzde.Text = "%100";
                 lblHiz.Text = "—"; lblKalan.Text = "—";
-                lblISonuc.Text = "Bitti. " + (eng.Atlanan.Count > 0 ? eng.Atlanan.Count + " dosya atlandı (raporda listeli)." : "Hata yok.");
-                lblISonuc.ForeColor = eng.Atlanan.Count > 0 ? tema.Hata : tema.Basari;
+                var not = new List<string>();
+                if (eng.Bulut.Count > 0) not.Add(eng.Bulut.Count + " dosya bulutta olduğu için alınmadı (" + Util.FormatSize(eng.BulutBoyut) + ")");
+                if (eng.Atlanan.Count > 0) not.Add(eng.Atlanan.Count + " dosya okunamadı");
+                lblISonuc.Text = "Bitti. " + (not.Count > 0 ? string.Join(", ", not) + " — raporda listeli." : "Hata yok.");
+                lblISonuc.ForeColor = not.Count > 0 ? tema.Hata : tema.Basari;
                 lblSimdi.Text = ilerlemeDosya;
                 btnKlasorAc.Visible = eng is BackupEngine;
                 btnRapor.Visible = eng.RaporYolu != null;
@@ -1423,7 +1490,7 @@ namespace KullaniciYedek
         {
             string s = Environment.GetEnvironmentVariable("KY_SAYFA");
             if (string.IsNullOrEmpty(s)) return;
-            if (s.StartsWith("y")) { Basla(Mod.Yedek); for (int i = 1; i < int.Parse(s.Substring(1)); i++) Git(i); if (s == "y2") bPst.Ayarla(true); }
+            if (s.StartsWith("y")) { Basla(Mod.Yedek); for (int i = 1; i < int.Parse(s.Substring(1)); i++) Git(i); if (s == "y2") bKlasor.Ayarla(true); }
             else if (s == "g1") Basla(Mod.Geri);
             else if (s == "g1z" || s == "g3") { Basla(Mod.Geri); LoadBackup(Environment.GetEnvironmentVariable("KY_ZIP")); if (s == "g3") { Git(1); G2Dogrula(); Git(2); } }
             else if (s == "ilerleme") { mod = Mod.Yedek; IlerlemeBaslat("Yedek alınıyor", "/tmp/x.zip", false); IlerlemeGuncelle(8300000000, 13400000000, @"Outlook PST\tolga.pst"); }

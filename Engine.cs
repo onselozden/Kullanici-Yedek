@@ -26,6 +26,8 @@ namespace KullaniciYedek
         protected Stopwatch sw = Stopwatch.StartNew();
         protected long done, total;
         public readonly List<string> Atlanan = new List<string>();
+        public readonly List<string> Bulut = new List<string>();
+        public long BulutBoyut;
         public string RaporYolu;
         public volatile bool Basarili;
 
@@ -167,7 +169,7 @@ namespace KullaniciYedek
                 {
                     if (Cancel) throw new OperationCanceledException();
                     FileStream src;
-                    try { src = new FileStream(j.Src, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16); }
+                    try { src = Util.OkumaAc(j.Src); }
                     catch (Exception ex)
                     {
                         fail++; done += j.Size;
@@ -271,6 +273,13 @@ namespace KullaniciYedek
                 foreach (var p in jobsPsts) sb.AppendLine("  " + p.OriginalPath + "  (" + Util.FormatSize(p.Size) + ")");
             }
             sb.AppendLine("Mail hesap listesi: " + (todo.Any(j => j.Entry == MailName) ? "alındı" : "yok"));
+            if (Bulut.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("BULUTTA OLDUĞU İÇİN ALINMAYAN DOSYALAR (" + Bulut.Count + ", " + Util.FormatSize(BulutBoyut) + ")");
+                sb.AppendLine("Bu dosyalar bilgisayara indirilmemiş, sadece OneDrive'da duruyor. Müşteri OneDrive'a girince geri gelir.");
+                foreach (var b in Bulut) sb.AppendLine("  " + b);
+            }
             if (Atlanan.Count > 0)
             {
                 sb.AppendLine();
@@ -294,14 +303,16 @@ namespace KullaniciYedek
             {
                 if (Cancel) throw new OperationCanceledException();
                 var ue = new UserEntry { Name = u.Name, ProfilePath = u.Profile };
-                foreach (var folder in u.Folders)
+                var klasorler = u.Klasorler.Count > 0 ? u.Klasorler : u.Folders.Select(f => new KlasorSec { Rel = f, Canon = f }).ToList();
+                foreach (var k in klasorler)
                 {
-                    string dir = Path.Combine(u.Profile, folder);
+                    string dir = Path.Combine(u.Profile, k.Rel);
                     if (!Directory.Exists(dir)) continue;
-                    ue.Folders.Add(folder);
+                    if (!ue.Folders.Contains(k.Canon)) ue.Folders.Add(k.Canon);
                     int before = jobs.Count;
-                    cloud += AddDir(jobs, dir, Util.Entry(Bolum.Kullanicilar, u.Name, Bolum.Dosyalar, folder), targetFull, err);
-                    L("  " + u.Name + "\\" + folder + ": " + (jobs.Count - before) + " dosya");
+                    var haric = new HashSet<string>(k.Haric.Select(h => Path.Combine(dir, h)), StringComparer.OrdinalIgnoreCase);
+                    cloud += AddDir(jobs, dir, Util.Entry(Bolum.Kullanicilar, u.Name, Bolum.Dosyalar, k.Canon), targetFull, err, haric);
+                    L("  " + u.Name + "\\" + k.Rel + (k.Rel != k.Canon ? " → " + k.Canon : "") + ": " + (jobs.Count - before) + " dosya");
                 }
                 ue.Files = ue.Folders.Count > 0;
                 if (o.Chrome) ue.Chrome = AddBrowser(jobs, u, Paths.Chrome, "Chrome", err);
@@ -321,7 +332,7 @@ namespace KullaniciYedek
                 cloud += AddDir(jobs, dir, Util.Entry(Bolum.AnaDizin, rf), targetFull, err);
                 L("  " + dir + ": " + (jobs.Count - before) + " dosya");
             }
-            if (cloud > 0) L("  Bulutta duran (indirilmemiş) " + cloud + " OneDrive dosyası atlandı.");
+            if (cloud > 0) L("  Bulutta duran (bilgisayara indirilmemiş) " + cloud + " OneDrive dosyası alınmayacak (" + Util.FormatSize(BulutBoyut) + "). Raporda listeli.");
 
             int i = 1;
             foreach (var pst in o.Psts)
@@ -339,14 +350,23 @@ namespace KullaniciYedek
         }
 
         // Klasördeki dosyaları ekler (PST/OST hariç); bulutta duran dosya sayısını döndürür
-        int AddDir(List<Job> jobs, string dir, string prefix, string targetFull, Action<string> err)
+        int AddDir(List<Job> jobs, string dir, string prefix, string targetFull, Action<string> err, HashSet<string> haric = null)
         {
             int cloud = 0;
-            foreach (var f in Util.EnumFiles(dir, null, err))
+            Func<DirectoryInfo, bool> skip = null;
+            if (haric != null && haric.Count > 0) skip = d => haric.Contains(d.FullName);
+            foreach (var f in Util.EnumFiles(dir, skip, err))
             {
                 string ext = f.Extension;
                 if (ext.Equals(".pst", StringComparison.OrdinalIgnoreCase) || ext.Equals(".ost", StringComparison.OrdinalIgnoreCase)) continue;
-                if (Util.IsCloudOnly(f)) { cloud++; continue; }
+                if (Util.IsCloudOnly(f))
+                {
+                    cloud++;
+                    long len = 0; try { len = f.Length; } catch { }
+                    BulutBoyut += len;
+                    Bulut.Add(f.FullName + "  (" + Util.FormatSize(len) + ")");
+                    continue;
+                }
                 if (f.FullName.Equals(targetFull, StringComparison.OrdinalIgnoreCase)) continue;
                 jobs.Add(new Job { Src = f.FullName, Size = f.Length, Entry = Util.Entry(prefix, Util.Rel(dir, f.FullName)) });
             }
@@ -466,7 +486,7 @@ namespace KullaniciYedek
                 foreach (var m in o.Users)
                 {
                     string n = m.Src.Name;
-                    if (m.Files) AddPrefix(jobs, all, Util.Entry(Bolum.Kullanicilar, n, Bolum.Dosyalar) + "/", m.TargetProfile);
+                    if (m.Files) AddPrefix(jobs, all, Util.Entry(Bolum.Kullanicilar, n, Bolum.Dosyalar) + "/", m.TargetProfile, true);
                     if (m.Chrome) AddBrowser(jobs, all, renameDirs, n, "Chrome", Path.Combine(m.TargetProfile, Paths.Chrome));
                     if (m.Edge) AddBrowser(jobs, all, renameDirs, n, "Edge", Path.Combine(m.TargetProfile, Paths.Edge));
                     if (m.Firefox) AddBrowser(jobs, all, renameDirs, n, "Firefox", Path.Combine(m.TargetProfile, Paths.Firefox));
@@ -571,7 +591,7 @@ namespace KullaniciYedek
             }
         }
 
-        void AddPrefix(List<Job> jobs, List<YedekOge> all, string prefix, string targetRoot)
+        void AddPrefix(List<Job> jobs, List<YedekOge> all, string prefix, string targetRoot, bool oneDriveNormal = false)
         {
             string rootFull = Path.GetFullPath(targetRoot).TrimEnd('\\') + "\\";
             foreach (var r in all)
@@ -579,6 +599,7 @@ namespace KullaniciYedek
                 if (!r.Name.StartsWith(prefix, StringComparison.Ordinal)) continue;
                 string rest = r.Name.Substring(prefix.Length).Replace('/', '\\');
                 if (rest.Length == 0) continue;
+                if (oneDriveNormal) rest = Util.OneDriveNormal(rest);
                 string dest = Path.GetFullPath(Path.Combine(targetRoot, rest));
                 if (!dest.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase)) continue; // güvenlik
                 jobs.Add(new Job { Rec = r, Dest = dest, Size = r.Size });

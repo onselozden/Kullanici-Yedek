@@ -163,7 +163,44 @@ namespace KullaniciYedek
             return b + " B";
         }
 
-        // Klasörü özyinelemeli gezer; junction/sembolik bağlantılara girmez.
+        // ---- Reparse noktaları: junction/sembolik bağlantı ile OneDrive bulut dosyalarını ayır ----
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct WIN32_FIND_DATA
+        {
+            public uint dwFileAttributes;
+            public System.Runtime.InteropServices.ComTypes.FILETIME c, a, w;
+            public uint nFileSizeHigh, nFileSizeLow, dwReserved0, dwReserved1;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string cFileName;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)] public string cAlternateFileName;
+        }
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern IntPtr FindFirstFile(string name, out WIN32_FIND_DATA data);
+        [DllImport("kernel32.dll")]
+        static extern bool FindClose(IntPtr h);
+
+        public static uint ReparseTag(string path)
+        {
+            try
+            {
+                WIN32_FIND_DATA d;
+                var h = FindFirstFile(path.Length >= 248 && !path.StartsWith(@"\\") ? @"\\?\" + path : path, out d);
+                if (h == new IntPtr(-1)) return 0;
+                FindClose(h);
+                return (d.dwFileAttributes & 0x400) != 0 ? d.dwReserved0 : 0;
+            }
+            catch { return 0; }
+        }
+
+        // IO_REPARSE_TAG_CLOUD_* (OneDrive vb.)
+        public static bool IsCloudTag(uint t) { return (t & 0xFFFF0FFF) == 0x9000001A; }
+
+        // Gezilmeyecek klasör: junction / sembolik bağlantı (bulut klasörleri gezilir)
+        public static bool IsLinkDir(DirectoryInfo d)
+        {
+            return IsReparse(d) && !IsCloudTag(ReparseTag(d.FullName));
+        }
+
+        // Klasörü özyinelemeli gezer; junction/sembolik bağlantılara girmez, OneDrive klasörlerine girer.
         public static IEnumerable<FileInfo> EnumFiles(string root, Func<DirectoryInfo, bool> skipDir, Action<string> onError)
         {
             var stack = new Stack<DirectoryInfo>();
@@ -179,34 +216,92 @@ namespace KullaniciYedek
                     var sub = i as DirectoryInfo;
                     if (sub != null)
                     {
-                        if (IsReparse(sub)) continue;
+                        if (IsLinkDir(sub)) continue;
                         if (skipDir != null && skipDir(sub)) continue;
                         stack.Push(sub);
                     }
                     else
                     {
                         var f = i as FileInfo;
-                        if (f != null && !IsReparse(f)) yield return f;
+                        if (f != null) yield return f;
                     }
                 }
             }
         }
 
-        // Klasör boyutu (PST/OST, buluttaki dosyalar ve isteğe bağlı atlananlar hariç)
-        public static long DirSize(string dir, Func<DirectoryInfo, bool> skipDir, Func<FileInfo, bool> skipFile, Func<bool> cancel)
+        public class Boyut { public long Toplam, BulutAdet, BulutBoyut; }
+
+        // Klasör boyutu (PST/OST ve isteğe bağlı atlananlar hariç); buluttaki (indirilmemiş) dosyalar ayrıca sayılır
+        public static Boyut DirSize(string dir, Func<DirectoryInfo, bool> skipDir, Func<FileInfo, bool> skipFile, Func<bool> cancel)
         {
-            long t = 0;
-            if (!Directory.Exists(dir)) return 0;
+            var b = new Boyut();
+            if (!Directory.Exists(dir)) return b;
             foreach (var f in EnumFiles(dir, skipDir, null))
             {
-                if (cancel != null && cancel()) return t;
+                if (cancel != null && cancel()) return b;
                 string ext = f.Extension;
                 if (ext.Equals(".pst", StringComparison.OrdinalIgnoreCase) || ext.Equals(".ost", StringComparison.OrdinalIgnoreCase)) continue;
-                if (IsCloudOnly(f)) continue;
                 if (skipFile != null && skipFile(f)) continue;
-                try { t += f.Length; } catch { }
+                long len = 0;
+                try { len = f.Length; } catch { }
+                if (IsCloudOnly(f)) { b.BulutAdet++; b.BulutBoyut += len; continue; }
+                b.Toplam += len;
             }
-            return t;
+            return b;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr sec, uint disp, uint flags, IntPtr tmpl);
+
+        // Dosyayı okumak için aç; PE'de OneDrive dosyaları normal açılmazsa reparse noktasını atlayarak veriyi okur
+        public static FileStream OkumaAc(string path)
+        {
+            try { return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 16); }
+            catch (Exception)
+            {
+                FileAttributes a;
+                try { a = File.GetAttributes(path); } catch { throw; }
+                if ((a & FileAttributes.ReparsePoint) == 0) throw;
+                // GENERIC_READ, paylaşım: okuma|yazma|silme, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT|SEQUENTIAL_SCAN
+                var h = CreateFile(path.StartsWith(@"\\") ? path : @"\\?\" + path, 0x80000000, 7, IntPtr.Zero, 3, 0x00200000 | 0x08000000, IntPtr.Zero);
+                if (h.IsInvalid) throw;
+                return new FileStream(h, FileAccess.Read, 1 << 16);
+            }
+        }
+
+        // OneDrive'a taşınmış bilinen klasörler: yedekte ve geri yüklemede normal adlarıyla
+        public static readonly string[][] BilinenKlasorler =
+        {
+            new[] { "Desktop", "Desktop", "Masaüstü" },
+            new[] { "Documents", "Documents", "Belgeler" },
+            new[] { "Pictures", "Pictures", "Resimler" },
+            new[] { "Music", "Music", "Müzik" },
+            new[] { "Videos", "Videos", "Videolar" }
+        };
+
+        public static string BilinenKlasor(string ad)
+        {
+            foreach (var k in BilinenKlasorler)
+                for (int i = 1; i < k.Length; i++)
+                    if (k[i].Equals(ad, StringComparison.OrdinalIgnoreCase)) return k[0];
+            return null;
+        }
+
+        public static bool OneDriveAdi(string ad)
+        {
+            return ad.Equals("OneDrive", StringComparison.OrdinalIgnoreCase) || ad.StartsWith("OneDrive - ", StringComparison.OrdinalIgnoreCase);
+        }
+
+        // "OneDrive\Belgeler\x" → "Documents\x" (eski yedeklerden geri yüklerken de)
+        public static string OneDriveNormal(string rel)
+        {
+            var parts = rel.Split('\\');
+            if (parts.Length >= 2 && OneDriveAdi(parts[0]))
+            {
+                string canon = BilinenKlasor(parts[1]);
+                if (canon != null) return canon + (parts.Length > 2 ? "\\" + string.Join("\\", parts, 2, parts.Length - 2) : "");
+            }
+            return rel;
         }
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]

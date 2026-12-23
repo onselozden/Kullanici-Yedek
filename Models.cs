@@ -41,7 +41,16 @@ namespace KullaniciYedek
     {
         public string Name;
         public string Profile;
-        public List<string> Folders = new List<string>();
+        public List<string> Folders = new List<string>();      // eski planlar için
+        public List<KlasorSec> Klasorler = new List<KlasorSec>();
+    }
+
+    // Yedeklenecek kullanıcı klasörü: Rel = profildeki yeri (ör. OneDrive\Belgeler), Canon = yedekteki adı (ör. Documents)
+    public class KlasorSec
+    {
+        public string Rel;
+        public string Canon;
+        public List<string> Haric = new List<string>();        // Rel içinde atlanacak alt klasörler
     }
 
     public class BackupOptions

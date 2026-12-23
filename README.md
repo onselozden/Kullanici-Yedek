@@ -39,6 +39,12 @@ Açılışta iki büyük kart var: **Yedekle** ve **Geri Yükle**. İkisi de ad�
 
 Var olan tarayıcı profilleri ve aynı isimli PST'ler silinmez, `.eski_<tarih>` olarak kenara alınır.
 
+### OneDrive
+- OneDrive açıksa program bunu görür: OneDrive'a taşınmış **Masaüstü, Belgeler, Resimler, Müzik, Videolar** klasörleri listede normal adlarıyla, "(OneDrive'da)" notuyla çıkar; OneDrive'daki diğer dosyalar ayrı satırda.
+- Bilgisayara **indirilmiş** OneDrive dosyaları yedeklenir (PE'de de okunur).
+- **Bulutta olup indirilmemiş** dosyalar alınmaz; sayısı ve boyutu sihirbazda, özette, bitiş ekranında gösterilir, tek tek **raporda listelenir**.
+- **Geri yüklerken** OneDrive klasörleri soru sormadan **normal Masaüstü / Belgeler / Resimler** klasörlerine konur (eski yedeklerde de). PST'ler de buna göre yerleşir.
+
 ### Kaldığı yerden devam
 - Yedek her dosya bitince tamamlanmış olarak işaretlenir; devam ederken son yazılan dosyalar CRC ile doğrulanır. Elektrik kesilir, bilgisayar kapanır ya da "Durdur" denirse, program tekrar açılınca **"Yarım kalmış bir yedek var, devam edilsin mi?"** diye sorar, yazılmış dosyaları atlayıp devam eder.
 - Geri yükleme hangi dosyaların bittiğini yedeğin yanına (`.geriyukle.xml`) kaydeder; tekrar açılınca devam etmeyi önerir.
