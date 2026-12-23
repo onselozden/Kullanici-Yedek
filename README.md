@@ -53,7 +53,8 @@ Mail hesapları için `mailpv.exe` (NirSoft Mail PassView) exe'nin yanına konma
 ## Notlar
 - Yönetici olarak çalışır.
 - Chrome/Edge kayıtlı şifreleri Windows'a (DPAPI) bağlı olduğundan format sonrası açılmaz.
-- Uzun dosya yolları ve çok büyük yedekler desteklenir. 1366×768 ekrana sığar.
+- Uzun dosya yolları ve çok büyük yedekler desteklenir.
+- Pencere ekrana göre kendini küçültür, boyutlandırılabilir ve tam ekran yapılabilir; ekran çok küçükse kaydırma çubuğu çıkar.
 
 ## Derleme
 GitHub Actions her `main` push'unda iki exe'yi derler ve csproj'daki sürümle (`<Version>`) release'i oluşturur/günceller.

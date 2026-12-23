@@ -72,8 +72,8 @@ namespace KullaniciYedek
         public MainForm()
         {
             Text = "Kullanıcı Yedek - Önsel" + (Util.IsPE ? "  [PE]" : "");
-            FormBorderStyle = FormBorderStyle.FixedSingle;
-            MaximizeBox = false;
+            FormBorderStyle = FormBorderStyle.Sizable;
+            MaximizeBox = true;
             StartPosition = FormStartPosition.CenterScreen;
             Font = new Font("Segoe UI", 9f);
             AutoScaleMode = AutoScaleMode.Dpi;
@@ -120,8 +120,10 @@ namespace KullaniciYedek
                 Controls.Add(cmbDrive);
             }
 
-            pnlYedek = new Panel { Location = new Point(10, y0 + 96), Size = new Size(990, 560) };
-            pnlGeri = new Panel { Location = new Point(10, y0 + 96), Size = new Size(990, 560), Visible = false };
+            // Paneller pencereyle büyür/küçülür; ekran küçükse kayıt alanı kısalır, yine sığmazsa kaydırma çubuğu çıkar
+            var ank = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
+            pnlYedek = new Panel { Location = new Point(10, y0 + 96), Size = new Size(990, 560), Anchor = ank, AutoScroll = true, AutoScrollMinSize = new Size(985, 500) };
+            pnlGeri = new Panel { Location = new Point(10, y0 + 96), Size = new Size(990, 560), Visible = false, Anchor = ank, AutoScroll = true, AutoScrollMinSize = new Size(985, 500) };
             Controls.Add(pnlYedek); Controls.Add(pnlGeri);
             Controls.Add(menu);
 
@@ -131,7 +133,7 @@ namespace KullaniciYedek
             TemaUygula(Ayar.Oku("Tema", "acik") == "koyu" ? Tema.KoyuT : Tema.Acik, false);
             Sekme(true);
 
-            Load += (s, e) => LoadUsers();
+            Load += (s, e) => { EkranaSigdir(); LoadUsers(); };
             Shown += (s, e) => BeginInvoke((Action)CheckResume);
             FormClosing += (s, e) =>
             {
@@ -139,6 +141,17 @@ namespace KullaniciYedek
                     e.Cancel = true;
                 else if (engine != null) { engine.DeleteOnCancel = false; engine.Cancel = true; }
             };
+        }
+
+        // Pencere ekrandan büyükse (küçük ekran / PE'de büyük yazı ölçeği) ekrana sığdır
+        void EkranaSigdir()
+        {
+            var wa = Screen.FromControl(this).WorkingArea;
+            MinimumSize = new Size(Math.Min(Width, 700), Math.Min(Height, 420));
+            if (Width > wa.Width) { Left = wa.Left; Width = wa.Width; }
+            if (Height > wa.Height) { Top = wa.Top; Height = wa.Height; }
+            if (Left < wa.Left) Left = wa.Left;
+            if (Top < wa.Top) Top = wa.Top;
         }
 
         static Label Lbl(Control p, string t, int x, int y, bool bold = false)
@@ -239,12 +252,13 @@ namespace KullaniciYedek
             btnStart.Click += (s, e) => StartBackup();
             btnCancel = new Button { Text = "Durdur", Left = 166, Top = 382, Width = 80, Height = 34, Enabled = false };
             btnCancel.Click += (s, e) => StopBackup();
-            prg = new ProgressBar { Left = 254, Top = 387, Width = 726, Height = 24, Maximum = 1000 };
+            prg = new ProgressBar { Left = 254, Top = 387, Width = 726, Height = 24, Maximum = 1000, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
             lblStatus = new Label { Left = 10, Top = 422, Width = 970, Height = 18, AutoEllipsis = true, Tag = "soluk" };
             txtLog = new TextBox
             {
                 Left = 10, Top = 442, Width = 970, Height = 112, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
-                Font = new Font("Consolas", 8.5f), BorderStyle = BorderStyle.FixedSingle
+                Font = new Font("Consolas", 8.5f), BorderStyle = BorderStyle.FixedSingle,
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom
             };
             p.Controls.AddRange(new Control[] { btnStart, btnCancel, prg, lblStatus, txtLog });
         }
@@ -532,12 +546,13 @@ namespace KullaniciYedek
             btnRStart.Click += (s, e) => StartRestore();
             btnRCancel = new Button { Text = "Durdur", Left = 166, Top = 382, Width = 80, Height = 34, Enabled = false };
             btnRCancel.Click += (s, e) => { if (engine != null) engine.Cancel = true; };
-            prgR = new ProgressBar { Left = 254, Top = 387, Width = 726, Height = 24, Maximum = 1000 };
+            prgR = new ProgressBar { Left = 254, Top = 387, Width = 726, Height = 24, Maximum = 1000, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
             lblRStatus = new Label { Left = 10, Top = 422, Width = 970, Height = 18, AutoEllipsis = true, Tag = "soluk" };
             txtRLog = new TextBox
             {
                 Left = 10, Top = 442, Width = 970, Height = 112, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
-                Font = new Font("Consolas", 8.5f), BorderStyle = BorderStyle.FixedSingle
+                Font = new Font("Consolas", 8.5f), BorderStyle = BorderStyle.FixedSingle,
+                Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom
             };
             p.Controls.AddRange(new Control[] { btnRStart, btnRCancel, prgR, lblRStatus, txtRLog });
         }
