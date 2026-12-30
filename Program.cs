@@ -11,6 +11,9 @@ namespace KullaniciYedek
         [STAThread]
         static void Main(string[] args)
         {
+#if NETFRAMEWORK
+            Guncelleme.Basla();
+#endif
             AppContext.SetSwitch("Switch.System.IO.UseLegacyPathHandling", false);
             AppContext.SetSwitch("Switch.System.IO.BlockLongPaths", false);
 

@@ -109,6 +109,9 @@ namespace KullaniciYedek
             mTema.DropDownItems.Add(miAcik); mTema.DropDownItems.Add(miKoyu);
             var mHak = new ToolStripMenuItem("Hakkında", null, delegate { using (var h = new HakkindaForm(tema)) h.ShowDialog(this); });
             menu.Items.Add(mTema); menu.Items.Add(mHak);
+#if NETFRAMEWORK
+            Guncelleme.Bagla(this, menu, () => busy);
+#endif
             MainMenuStrip = menu;
 
             // Üst başlık
@@ -1905,8 +1908,9 @@ namespace KullaniciYedek
             BackColor = t.Zemin;
             menu.BackColor = t.Kart; menu.ForeColor = t.Yazi;
             menu.Renderer = new ToolStripProfessionalRenderer(new MenuRenk(t));
-            foreach (ToolStripMenuItem m in menu.Items)
+            foreach (ToolStripItem i_ in menu.Items)
             {
+                var m = i_ as ToolStripMenuItem; if (m == null) continue;
                 m.ForeColor = t.Yazi;
                 foreach (ToolStripItem a in m.DropDownItems) { a.BackColor = t.Kart; a.ForeColor = t.Yazi; }
             }

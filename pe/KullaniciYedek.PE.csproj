@@ -10,7 +10,7 @@
     <RootNamespace>KullaniciYedek</RootNamespace>
     <ApplicationManifest>..\app.manifest</ApplicationManifest>
     <ApplicationIcon>..\assets\logo.ico</ApplicationIcon>
-    <Version>1.9.2</Version>
+    <Version>1.9.3</Version>
     <Product>Kullanıcı Yedek</Product>
     <AssemblyTitle>Kullanıcı Yedek (PE)</AssemblyTitle>
     <Company>Önsel Özden</Company>

@@ -72,5 +72,8 @@ Var olan tarayıcı profilleri ve aynı isimli PST'ler silinmez, `.eski_<tarih>`
 - Chrome/Edge kayıtlı şifreleri Windows'a (DPAPI) bağlı olduğundan format sonrası açılmaz.
 - Uzun dosya yolları ve çok büyük yedekler desteklenir.
 
+## Güncelleme
+Windows sürümü açılınca yeni sürüme kendisi bakar. Yeni sürüm varsa sağ üstte mavi **Güncelle** düğmesi çıkar; basınca indirir, kendini yeniler ve yeniden açılır. Yedekler ve ayarlar yerinde kalır. PE sürümü elle güncellenir.
+
 ## Derleme
-GitHub Actions her `main` push'unda iki exe'yi derler ve csproj'daki sürümle (`<Version>`) release'i oluşturur/günceller.
+GitHub Actions her `main` push'unda iki exe'yi derler ve csproj'daki sürümle (`<Version>`) release'i oluşturur; sürüm değişmediyse yeni yayın çıkmaz.

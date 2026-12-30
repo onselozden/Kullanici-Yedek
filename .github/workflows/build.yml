@@ -31,30 +31,25 @@ jobs:
         run: |
           Compress-Archive -Path out/KullaniciYedek.exe -DestinationPath KullaniciYedek.zip -Force
           Compress-Archive -Path outpe/KullaniciYedek-PE.exe -DestinationPath KullaniciYedek-PE.zip -Force
+          $v = ([xml](Get-Content KullaniciYedek.csproj)).Project.PropertyGroup.Version
+          [IO.File]::WriteAllText("$PWD\surum.txt", "$v`n".Trim() + "`n" + (Get-FileHash KullaniciYedek.zip -Algorithm SHA256).Hash.ToLower() + "`n")
+      - name: Kendini guncelleme denemesi
+        shell: pwsh
+        run: ./test/guncelle.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: KullaniciYedek
           path: |
             out/KullaniciYedek.exe
             outpe/KullaniciYedek-PE.exe
-      - name: Eski exe dosyalarını release'den kaldır
+      # surum.txt programin guncelleme icin baktigi dosyadir
+      - name: Release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete-asset ${{ steps.ver.outputs.tag }} KullaniciYedek.exe -y 2>$null; $global:LASTEXITCODE = 0
-          gh release delete-asset ${{ steps.ver.outputs.tag }} KullaniciYedek-PE.exe -y 2>$null; $global:LASTEXITCODE = 0
-      - name: Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.ver.outputs.tag }}
-          name: Kullanıcı Yedek ${{ steps.ver.outputs.tag }}
-          make_latest: true
-          files: |
-            KullaniciYedek.zip
-            KullaniciYedek-PE.zip
-          body: |
-            Kullanıcı Yedek ${{ steps.ver.outputs.tag }}
-            - KullaniciYedek.zip: Windows / NAS'tan çalıştırmak için (küçük, .NET Framework 4.8)
-            - KullaniciYedek-PE.zip: PE için (.NET gerektirmez, büyük)
-            Mail hesapları için mailpv.exe'yi exe'nin yanına koyun. Yedekler varsayılan olarak exe'nin yanındaki "Yedekler" klasörüne yazılır.
+          $t = "${{ steps.ver.outputs.tag }}"
+          gh release view $t *> $null
+          if ($LASTEXITCODE -eq 0) { "$t zaten yayinda"; exit 0 }
+          gh release create $t KullaniciYedek.zip KullaniciYedek-PE.zip surum.txt --latest -t "Kullanici Yedek $t" -n "KullaniciYedek.zip: Windows ya da NAS icin. Yeni surumu kendisi bulur, sag ustteki Guncelle dugmesiyle guncellenir. KullaniciYedek-PE.zip: PE icin, elle guncellenir. Mail hesaplari icin mailpv.exe'yi exe'nin yanina koyun."
+          exit $LASTEXITCODE
