@@ -357,7 +357,7 @@ namespace KullaniciYedek
         {
             if (string.IsNullOrWhiteSpace(s)) return "";
             foreach (var c in Path.GetInvalidFileNameChars()) s = s.Replace(c, '_');
-            return s.Trim().Replace(' ', '_');
+            return s.Trim().TrimEnd('.', ' ').Replace(' ', '_');
         }
 
         public static string SureYaz(double sn)
@@ -388,7 +388,7 @@ namespace KullaniciYedek
 
         static readonly Dictionary<string, string> AppNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-            { "outlook", "Outlook" }, { "chrome", "Chrome" }, { "msedge", "Edge" }, { "firefox", "Firefox" }
+            { "outlook", "Outlook" }, { "chrome", "Chrome" }, { "msedge", "Edge" }, { "firefox", "Firefox" }, { "Microsoft.Notes", "Yapışkan Notlar" }
         };
 
         // true: devam, false: iptal

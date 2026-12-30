@@ -22,7 +22,14 @@ Açılışta iki büyük kart var: **Yedekle** ve **Geri Yükle**. İkisi de ad�
    - **Tarayıcılar** — Chrome, Edge, Firefox (yer imleri, eklentiler, ayarlar; geçmiş ve önbellek alınmaz; Firefox şifreleri gelir)
    - **C:\ ana dizin klasörleri** — sistem dışı klasörler, yedekte ayrı bölümde
    - **Mail hesapları** — `mailpv.exe` yanındaysa (PE'de alınamaz)
-3. **Nereye** — klasör ve dosya adı; **hedefteki boş alan** seçilen boyutla karşılaştırılır, yetmeyecekse uyarır. **Bitince bilgisayarı kapat** seçeneği (60 sn geri sayım, iptal edilebilir).
+   - **Ağ sürücüleri, Wi-Fi ve anahtarlar** — ağ sürücüsü adresleri, Wi-Fi şifreleri, Windows / Office / BitLocker anahtarları, yazıcı ve disk listesi; zip içinde `PC Bilgileri.txt`
+   - **SQL Server veritabanları** (Logo, Netsis, Mikro…) — her biri `.bak` olarak alınır ve doğrulanır. Windows girişi olmazsa sa şifresi istenir (kaydedilmez); şifre yoksa servis durdurulup MDF/LDF kopyalanabilir. PE'de dosya kopyası alınır. Geri yüklerken `C:\\SQL Yedekleri` klasörüne çıkarılır.
+   - **Outlook imzaları, otomatik tamamlama, Yapışkan Notlar ve masaüstü simge konumları**
+   - Bilgisayar adı, domain ve kullanıcıların domain hesapları (`PC Bilgileri.txt`)
+   - İlk sayfada bilgisayar özeti (model, seri no, Windows, disk, BitLocker, SQL, yazıcı), kullanıcı boyutları ve son yedekler; firma adı ve kullanan kişi isteğe bağlı
+   - Kurulu program listesi (`Kurulu Programlar.txt`) ve elle verilmiş IP / DNS ayarları
+   - **Yazıcılar** — sürücüleri ve portlarıyla (Windows'un PrintBrm aracıyla; PE'de ve bu aracın olmadığı sürümlerde alınamaz, listesi yazılır)
+3. **Nereye** — sürücü listesi fiziksel disk, GPT/MBR ve boş alanla gösterilir, bilgisayarın EFI mi Legacy mi olduğu yazar; Windows ile aynı fiziksel disk kırmızıdır. BitLocker aktifse üstte uyarı çıkar. klasör ve dosya adı; **hedefteki boş alan** seçilen boyutla karşılaştırılır, yetmeyecekse uyarır. **Bitince bilgisayarı kapat** seçeneği (60 sn geri sayım, iptal edilebilir).
 4. **Özet** — seçilenlerin listesi ve toplam boyut, **Başlat**.
 5. **İlerleme** — yüzde, hız, kalan süre, o an işlenen dosya; ayrıntılı kayıt açılıp kapanır. Bitince **Klasörü aç** / **Raporu aç**.
 

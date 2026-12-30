@@ -73,6 +73,26 @@ namespace KullaniciYedek
         string mailpvPath = Path.Combine(Util.AppDir, "mailpv.exe");
         string YedekKlasoru { get { return Path.Combine(Util.AppDir, "Yedekler"); } }
 
+        // Zip içinden (WinRAR, 7-Zip, Gezgin) ya da geçici klasörden çalışınca oraya yazılan dosyalar silinir
+        public static bool GeciciMi(string yol)
+        {
+            if (string.IsNullOrEmpty(yol)) return false;
+            string y = yol.TrimEnd('\\') + "\\", g = "";
+            try { g = Path.GetFullPath(Path.GetTempPath()).TrimEnd('\\') + "\\"; } catch { }
+            return (g.Length > 3 && y.StartsWith(g, StringComparison.OrdinalIgnoreCase)) || y.IndexOf(@"\AppData\Local\Temp\", StringComparison.OrdinalIgnoreCase) >= 0 || y.IndexOf(@"\Rar$", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        // Varsayılan yedek yeri: programın yanı; orası geçici klasör ya da Windows'un diskiyse uygun başka bir disk
+        string VarsayilanKlasor()
+        {
+            bool gecici = GeciciMi(Util.AppDir);
+            if (!gecici && !Disk.AyniDisk(Disk.Bul(diskler, Util.AppDir), WinDisk)) return YedekKlasoru;
+            var d = diskler.Where(x => !x.Ag && !x.Kilitli && x.Bos > 0 && x.Diskler.Count > 0 && WinDisk != null && WinDisk.Diskler.Count > 0 && !Disk.AyniDisk(x, WinDisk))
+                .OrderByDescending(x => x.Usb).ThenByDescending(x => x.Bos).FirstOrDefault();
+            if (d != null) return Path.Combine(d.Harf, "Yedekler");
+            return gecici ? "" : YedekKlasoru;
+        }
+
         public MainForm()
         {
             Text = "Kullanıcı Yedek - Önsel" + (Util.IsPE ? "  [PE]" : "");
@@ -101,6 +121,8 @@ namespace KullaniciYedek
             pnlUst.Controls.Add(lblOnsel);
             pnlUst.Resize += (s, e) => lblOnsel.Location = new Point(pnlUst.Width - 130, 12);
 
+            lblUyari = new Label { Dock = DockStyle.Top, Height = 32, Visible = false, TextAlign = ContentAlignment.MiddleCenter, Font = new Font("Segoe UI", 10f, FontStyle.Bold), BackColor = Color.FromArgb(200, 30, 45), ForeColor = Color.White };
+
             adimCubugu = new AdimCubugu { Dock = DockStyle.Top, Height = 40, Visible = false };
 
             // Alt düğmeler
@@ -125,6 +147,7 @@ namespace KullaniciYedek
             Controls.Add(pnlIcerik);
             Controls.Add(pnlAlt);
             Controls.Add(adimCubugu);
+            Controls.Add(lblUyari);
             Controls.Add(pnlUst);
             Controls.Add(menu);
 
@@ -138,7 +161,7 @@ namespace KullaniciYedek
             AnaEkran();
 
             Load += (s, e) => EkranaSigdir();
-            Shown += (s, e) => BeginInvoke((Action)(() => { TestSayfasi(); CheckResume(); }));
+            Shown += (s, e) => { DiskleriOku(); BeginInvoke((Action)(() => { TestSayfasi(); CheckResume(); })); };
             FormClosing += (s, e) =>
             {
                 if (busy && MessageBox.Show(this, "İşlem sürüyor. Çıkılsın mı?\n(Sonra kaldığı yerden devam edebilirsin.)", "Uyarı", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
@@ -182,6 +205,7 @@ namespace KullaniciYedek
             Goster(sAna);
             adimCubugu.Visible = false;
             pnlAlt.Visible = false;
+            UyariGoster();
             lblAltBaslik.Text = "Kullanıcı dosyaları, tarayıcılar, C:\\ klasörleri, Outlook PST ve mail hesapları tek ZIP dosyasına.";
         }
 
@@ -197,8 +221,9 @@ namespace KullaniciYedek
             adimCubugu.Adimlar = m == Mod.Yedek ? AdimYedek : AdimGeri;
             adimCubugu.Visible = true;
             pnlAlt.Visible = true;
+            UyariGoster();
             lblAltBaslik.Text = m == Mod.Yedek ? "Yedek alma sihirbazı" : "Geri yükleme sihirbazı";
-            if (m == Mod.Yedek) { if (clbUsers.Items.Count == 0) KullanicilariYukle(); }
+            if (m == Mod.Yedek) { if (lvUsers.Items.Count == 0) KullanicilariYukle(); }
             else GeriHazirla();
             Git(0);
         }
@@ -276,7 +301,6 @@ namespace KullaniciYedek
         }
 
         // ================= YEDEK: 1 KULLANICI =================
-        CheckedListBox clbUsers;
         ComboBox cmbDrive;
         TextBox txtMusteri;
 
@@ -295,7 +319,7 @@ namespace KullaniciYedek
                 cmbDrive.SelectedIndexChanged += (s, e) =>
                 {
                     Util.WinDrive = (string)cmbDrive.SelectedItem;
-                    folderChecks.Clear(); manualPsts.Clear(); pstSecim.Clear(); rootChecks.Clear(); hazirKullanicilar = null;
+                    sqlOkundu = false; folderChecks.Clear(); manualPsts.Clear(); pstSecim.Clear(); rootChecks.Clear(); hazirKullanicilar = null;
                     KullanicilariYukle();
                     LoadRestoreTargets();
                 };
@@ -303,30 +327,147 @@ namespace KullaniciYedek
                 Lbl(p, "PE'de Windows'un kurulu olduğu sürücü farklı harf alabilir.", 330, y + 4, false, "soluk");
                 y += 44;
             }
+            int ust = y;
             Lbl(p, "Kullanıcılar", 0, y, true);
-            clbUsers = new CheckedListBox { Left = 0, Top = y + 24, Width = 420, Height = 170, CheckOnClick = true, IntegralHeight = false, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 10.5f) };
-            p.Controls.Add(clbUsers);
-            y += 210;
-            Lbl(p, "Müşteri / firma adı (isteğe bağlı)", 0, y, true);
-            txtMusteri = new TextBox { Left = 0, Top = y + 24, Width = 420, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 10.5f) };
-            p.Controls.Add(txtMusteri);
-            Lbl(p, "Yazarsan yedek, Yedekler\\<müşteri adı> klasörüne kaydedilir ve dosya adına eklenir.", 0, y + 56, false, "soluk");
+            lvUsers = new ListView { Left = 0, Top = y + 24, Width = 430, Height = 122, View = View.Details, CheckBoxes = true, FullRowSelect = true, MultiSelect = false, BorderStyle = BorderStyle.FixedSingle, HeaderStyle = ColumnHeaderStyle.Nonclickable };
+            foreach (var k in new[] { "Kullanıcı", "Hesap", "Boyut", "Son giriş" }) lvUsers.Columns.Add(k);
+            // kutunun dışına, satıra tıklayınca da işaretlensin
+            lvUsers.MouseUp += (s, e) =>
+            {
+                var h = lvUsers.HitTest(e.Location);
+                if (e.Button == MouseButtons.Left && h.Item != null && h.Location != ListViewHitTestLocations.StateImage) h.Item.Checked = !h.Item.Checked;
+            };
+            p.Controls.Add(lvUsers);
+            y += 156;
+            Lbl(p, "Firma adı", 0, y, true);
+            var lKisi = Lbl(p, "Kullanan kişi", 220, y, true);
+            txtMusteri = new TextBox { Left = 0, Top = y + 24, Width = 210, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 10.5f) };
+            txtKisi = new TextBox { Left = 220, Top = y + 24, Width = 210, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 10.5f) };
+            p.Controls.Add(txtMusteri); p.Controls.Add(txtKisi);
+            Lbl(p, "İsteğe bağlı. Yazarsan klasör ve dosya adına eklenir.", 0, y + 54, false, "soluk");
+            int solAlt = y + 78;
+            kart = new BilgiKarti { Left = 450, Top = ust };
+            p.Controls.Add(kart);
+            lblSon = Lbl(p, "Bu bilgisayarın son yedekleri", 0, solAlt, true);
+            lvSon = new ListView { Left = 0, View = View.Details, FullRowSelect = true, MultiSelect = false, BorderStyle = BorderStyle.FixedSingle, HeaderStyle = ColumnHeaderStyle.Nonclickable };
+            foreach (var k in new[] { "Tarih", "Firma / kişi", "Boyut", "Yer" }) lvSon.Columns.Add(k);
+            lvSon.DoubleClick += (s, e) =>
+            {
+                var f = lvSon.SelectedItems.Count == 0 ? null : lvSon.SelectedItems[0].Tag as string;
+                if (f != null) try { System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + f + "\""); } catch { }
+            };
+            p.Controls.Add(lvSon);
+            b1Yerlestir = () =>
+            {
+                int k0 = p.AutoScrollPosition.Y, w = p.ClientSize.Width - (p.VerticalScroll.Visible ? 4 : 22);
+                bool yan = w >= 800;
+                int sol = yan ? Math.Max(430, Math.Min(760, (int)(w * 0.48))) : Math.Max(430, w);
+                lvUsers.Width = sol;
+                int ic = sol - 6;
+                lvUsers.Columns[0].Width = ic * 28 / 100; lvUsers.Columns[1].Width = ic * 34 / 100; lvUsers.Columns[2].Width = ic * 18 / 100; lvUsers.Columns[3].Width = ic * 20 / 100;
+                int yari = (sol - 10) / 2;
+                txtMusteri.Width = txtKisi.Width = yari; txtKisi.Left = lKisi.Left = yari + 10;
+                kart.SetBounds(yan ? sol + 20 : 0, (yan ? ust : solAlt) + k0, yan ? w - sol - 20 : sol, kart.Gereken);
+                int alt = Math.Max(solAlt, (yan ? ust : solAlt) + kart.Gereken + 14);
+                lblSon.Top = alt + k0;
+                int g = yan ? w : sol;
+                lvSon.SetBounds(0, alt + 24 + k0, g, Math.Max(86, Math.Min(180, p.ClientSize.Height - alt - 34)));
+                lvSon.Columns[0].Width = 125; lvSon.Columns[1].Width = 190; lvSon.Columns[2].Width = 85; lvSon.Columns[3].Width = Math.Max(150, g - 406);
+            };
+            p.Resize += (s, e) => b1Yerlestir();
             return p;
         }
 
+        ListView lvUsers, lvSon;
+        TextBox txtKisi;
+        BilgiKarti kart;
+        Label lblSon;
+        Action b1Yerlestir;
+        int pcTur;
+
         void KullanicilariYukle()
         {
-            clbUsers.Items.Clear();
+            lvUsers.Items.Clear();
             string me = Environment.UserName;
             var users = Util.GetUsers();
             foreach (var u in users)
             {
-                int i = clbUsers.Items.Add(u);
-                if (u.Equals(me, StringComparison.OrdinalIgnoreCase) || (Util.IsPE && users.Count == 1)) clbUsers.SetItemChecked(i, true);
+                var it = new ListViewItem(new[] { u, "", "…", "" }) { ForeColor = tema.Yazi };
+                it.Checked = u.Equals(me, StringComparison.OrdinalIgnoreCase) || (Util.IsPE && users.Count == 1);
+                lvUsers.Items.Add(it);
             }
+            progOkundu = false;
+            PcOku(users);
         }
 
-        List<string> CheckedUsers() { return clbUsers.CheckedItems.Cast<string>().ToList(); }
+        // Kart, kullanıcı ayrıntıları ve son yedekler arka planda okunur
+        void PcOku(List<string> users)
+        {
+            int tur = ++pcTur;
+            kart.Doldur(new List<OzetSatir>()); lvSon.Items.Clear();
+            var sel = users.Select(u => new UserSel { Name = u, Profile = Util.ProfileOf(u) }).ToList();
+            Action<Action> ui = a => { try { BeginInvoke((Action)(() => { if (tur == pcTur) a(); })); } catch { } };
+            Func<bool> dur = () => tur != pcTur || IsDisposed || boyutIptal;
+            new Thread(() =>
+            {
+                List<SurucuBilgi> ds; try { ds = Disk.Liste(); } catch { ds = new List<SurucuBilgi>(); }
+                DomainBilgi d; try { d = Sistem.DomainOku(); } catch { d = new DomainBilgi(); }
+                ui(() =>
+                {
+                    foreach (ListViewItem it in lvUsers.Items)
+                    {
+                        string h; DateTime z;
+                        it.SubItems[1].Text = d.Hesap.TryGetValue(it.Text, out h) && h != "" ? h : "—";
+                        it.SubItems[3].Text = d.Giris.TryGetValue(it.Text, out z) ? z.ToString("dd.MM.yyyy") : "—";
+                    }
+                });
+                List<OzetSatir> oz; try { oz = PcOzet.Al(sel, ds, d); } catch (Exception ex) { oz = new List<OzetSatir> { new OzetSatir("Hata", ex.Message, true) }; }
+                ui(() => { kart.Doldur(oz); b1Yerlestir(); });
+                if (dur()) return;
+                string pc = d.Pc != "" ? d.Pc : Environment.MachineName;
+                var son = SonYedekler(ds, pc, users, dur);
+                ui(() =>
+                {
+                    lvSon.Items.Clear();
+                    foreach (var y in son) lvSon.Items.Add(new ListViewItem(y.Item1) { Tag = y.Item2, ForeColor = y.Item2 == null ? tema.Soluk : tema.Yazi });
+                    if (son.Count == 0) lvSon.Items.Add(new ListViewItem(new[] { "—", "Yedek bulunamadı", "", "" }) { ForeColor = tema.Soluk });
+                });
+                foreach (var u in sel)
+                {
+                    long t = 0; int n = 0;
+                    try { foreach (var f in Util.EnumFiles(u.Profile, null, null)) { if ((++n & 255) == 0 && dur()) return; t += f.Length; } } catch { }
+                    string ad = u.Name;
+                    ui(() => { foreach (ListViewItem it in lvUsers.Items) if (it.Text == ad) it.SubItems[2].Text = Util.FormatSize(t); });
+                }
+            }) { IsBackground = true }.Start();
+        }
+
+        // Programın yanındaki ve sürücülerdeki "Yedekler" klasörlerinde bu bilgisayara ait en yeni 5 yedek
+        List<Tuple<string[], string>> SonYedekler(List<SurucuBilgi> ds, string pc, List<string> users, Func<bool> dur)
+        {
+            var l = new List<Tuple<string[], string>>(); var dosya = new List<FileInfo>();
+            var yer = ds.Where(x => !x.Ag && !x.Kilitli).Select(x => Path.Combine(x.Harf, "Yedekler")).ToList();
+            yer.Add(YedekKlasoru);
+            foreach (var y in yer.Distinct(StringComparer.OrdinalIgnoreCase))
+                try { if (Directory.Exists(y)) foreach (var f in Util.EnumFiles(y, null, null)) { if (dur()) return l; if (f.Extension.Equals(".zip", StringComparison.OrdinalIgnoreCase)) dosya.Add(f); } } catch { }
+            foreach (var f in dosya.GroupBy(x => x.FullName, StringComparer.OrdinalIgnoreCase).Select(x => x.First()).OrderByDescending(x => x.LastWriteTime).Take(40))
+            {
+                if (l.Count >= 5 || dur()) break;
+                try
+                {
+                    var plan = BackupEngine.ReadPlanIfIncomplete(f.FullName);
+                    var m = plan != null ? null : RestoreEngine.ReadManifest(f.FullName);
+                    string ad = plan != null ? plan.Computer : m.Computer;
+                    if (!pc.Equals(ad, StringComparison.OrdinalIgnoreCase)) continue;
+                    string kim = string.Join(" / ", new[] { plan != null ? plan.Customer : m.Customer, plan != null ? plan.Kisi : m.Kisi }.Where(x => !string.IsNullOrEmpty(x)));
+                    l.Add(Tuple.Create(new[] { f.LastWriteTime.ToString("dd.MM.yyyy HH:mm"), (plan != null ? "YARIM KALMIŞ  " : "") + (kim == "" ? "—" : kim), Util.FormatSize(f.Length), f.FullName }, f.FullName));
+                }
+                catch { }
+            }
+            return l;
+        }
+
+        List<string> CheckedUsers() { return lvUsers.CheckedItems.Cast<ListViewItem>().Select(x => x.Text).ToList(); }
 
         bool B1Dogrula()
         {
@@ -338,7 +479,15 @@ namespace KullaniciYedek
 
         // ================= YEDEK: 2 NE YEDEKLENSİN =================
         FlowLayoutPanel flowNe;
-        BolumKutusu bKlasor, bPst, bTarayici, bKok, bMail;
+        BolumKutusu bKlasor, bPst, bTarayici, bKok, bMail, bYazici, bPc, bSql, bKisisel, bProg;
+        ListView lvProg;
+        bool progOkundu;
+        CheckedListBox clbSql;
+        CheckBox chkImza, chkNot, chkDuzen, chkSqlDosya;
+        TextBox txtSa, txtSaSifre;
+        Button btnSql;
+        bool sqlOkundu, sqlMesgul;
+        int sqlTur;
         CheckedListBox clbFolders, clbRoot;
         ListView lvPst;
         CheckBox chkChrome, chkEdge, chkFirefox;
@@ -422,7 +571,45 @@ namespace KullaniciYedek
                 null, 0);
             bMail.Chk.Checked = mpv; bMail.Chk.Enabled = mpv;
 
-            foreach (var b in new[] { bKlasor, bPst, bTarayici, bKok, bMail })
+            bool yaz = Sistem.YaziciYedeklenir;
+            bYazici = new BolumKutusu("Yazıcılar", yaz ? "Kurulu yazıcılar, sürücüleri ve portlarıyla alınır" : Util.IsPE ? "PE'de alınamaz; listesi aşağıdaki PC bilgilerine yazılır" : "Bu Windows sürümünde yazıcı yedekleme yok; listesi PC bilgilerine yazılır", null, 0);
+            bYazici.Chk.Checked = yaz; bYazici.Chk.Enabled = yaz;
+            bPc = new BolumKutusu("Ağ sürücüleri, Wi-Fi ve anahtarlar", Util.IsPE ? "Ağ sürücüsü adresleri, Windows anahtarı, yazıcı listesi (Wi-Fi PE'de alınamaz)" : "Ağ sürücüsü adresleri, Wi-Fi şifreleri, Windows / Office / BitLocker anahtarları", null, 0);
+
+            var ks = new Panel();
+            chkImza = new CheckBox { Text = "Outlook imzaları ve otomatik tamamlama", Left = 0, Top = 6, Width = 310, Checked = true };
+            chkNot = new CheckBox { Text = "Yapışkan Notlar", Left = 320, Top = 6, Width = 150, Checked = true };
+            chkDuzen = new CheckBox { Text = "Masaüstü simge konumları", Left = 480, Top = 6, Width = 250, Checked = true };
+            ks.Controls.Add(chkDuzen); ks.Controls.Add(chkImza); ks.Controls.Add(chkNot);
+            bKisisel = new BolumKutusu("Outlook imzaları, notlar ve masaüstü düzeni", "İmzalar, otomatik tamamlama listesi, Yapışkan Notlar ve simgelerin konumu", ks, 36);
+
+            var sq = new Panel();
+            clbSql = new CheckedListBox { CheckOnClick = true, IntegralHeight = false, BorderStyle = BorderStyle.FixedSingle, Dock = DockStyle.Fill };
+            clbSql.ItemCheck += (s, e) =>
+            {
+                if (((SqlSec)clbSql.Items[e.Index]).Kapali) e.NewValue = CheckState.Unchecked;
+                if (!loading) BeginInvoke((Action)ToplamGuncelle);
+            };
+            var sqAlt = new Panel { Dock = DockStyle.Bottom, Height = 66 };
+            sqAlt.Controls.Add(new Label { Text = "SQL kullanıcısı", Left = 0, Top = 11, AutoSize = true });
+            txtSa = new TextBox { Text = "sa", Left = 104, Top = 8, Width = 110, BorderStyle = BorderStyle.FixedSingle };
+            sqAlt.Controls.Add(new Label { Text = "Şifre", Left = 228, Top = 11, AutoSize = true });
+            txtSaSifre = new TextBox { Left = 268, Top = 8, Width = 150, BorderStyle = BorderStyle.FixedSingle, UseSystemPasswordChar = true };
+            btnSql = new Button { Text = "Bağlan", Left = 430, Top = 5, Width = 100, Height = 28 };
+            btnSql.Click += (s, e) => { Sql.Kullanici = txtSaSifre.Text == "" ? "" : txtSa.Text.Trim(); Sql.Sifre = txtSaSifre.Text; SqlOku(); };
+            chkSqlDosya = new CheckBox { Text = "Şifre yoksa: SQL servisini kısa süre durdur, dosyaları (MDF/LDF) kopyala", Left = 0, Top = 40, Width = 620 };
+            chkSqlDosya.CheckedChanged += (s, e) => SqlOku();
+            sqAlt.Controls.AddRange(new Control[] { txtSa, txtSaSifre, btnSql, chkSqlDosya });
+            sqAlt.Visible = !Util.IsPE;
+            sq.Controls.Add(clbSql); sq.Controls.Add(sqAlt);
+            bSql = new BolumKutusu("SQL Server veritabanları (Logo, Netsis, Mikro…)", "Aranıyor…", sq, 200);
+            bSql.Chk.Checked = false; bSql.Chk.Enabled = false;
+
+            lvProg = new ListView { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, BorderStyle = BorderStyle.FixedSingle, HeaderStyle = ColumnHeaderStyle.Nonclickable };
+            lvProg.Columns.Add("Program", 380); lvProg.Columns.Add("Sürüm", 130); lvProg.Columns.Add("Yayıncı", 200);
+            bProg = new BolumKutusu("Kurulu program listesi", "Okunuyor…", lvProg, 220);
+
+            foreach (var b in new[] { bKlasor, bPst, bKisisel, bTarayici, bKok, bSql, bPc, bProg, bYazici, bMail })
             {
                 flowNe.Controls.Add(b);
                 b.Chk.CheckedChanged += (s, e) => ToplamGuncelle();
@@ -431,6 +618,74 @@ namespace KullaniciYedek
             p.Resize += (s, e) => NeGenislik();
             return p;
         }
+
+        void ProgOku()
+        {
+            progOkundu = true;
+            int tur = pcTur;
+            bProg.Aciklama.Text = "Okunuyor…"; lvProg.Items.Clear();
+            var sel = Util.GetUsers().Select(u => new UserSel { Name = u, Profile = Util.ProfileOf(u) }).ToList();
+            new Thread(() =>
+            {
+                SortedDictionary<string, string> l = null; string hata = null;
+                try { l = Sistem.ProgramListe(sel); } catch (Exception ex) { hata = ex.Message; }
+                try
+                {
+                    BeginInvoke((Action)(() =>
+                    {
+                        if (tur != pcTur) return;
+                        if (l == null) { bProg.Aciklama.Text = "Okunamadı: " + hata; return; }
+                        lvProg.BeginUpdate();
+                        foreach (var x in l) { var d = x.Value.Split(new[] { '|' }, 2); lvProg.Items.Add(new ListViewItem(new[] { x.Key, d[0], d[1] }) { ForeColor = tema.Yazi }); }
+                        lvProg.EndUpdate();
+                        bProg.Aciklama.Text = l.Count + " program. Yalnızca listesi alınır, programların kendisi yedeklenmez";
+                    }));
+                }
+                catch { }
+            }) { IsBackground = true }.Start();
+        }
+
+        // SQL Server veritabanlarını arka planda listeler
+        void SqlOku()
+        {
+            sqlOkundu = true;
+            int tur = ++sqlTur;
+            bool dosya = Util.IsPE || chkSqlDosya.Checked;
+            sqlMesgul = true; btnSql.Enabled = false;
+            bSql.Aciklama.Text = dosya ? "Veritabanı dosyaları aranıyor…" : "SQL Server aranıyor…";
+            new Thread(() =>
+            {
+                var l = new List<SqlSec>(); var ornek = new List<SqlOrnek>(); string hata = null;
+                try
+                {
+                    ornek = Sql.Ornekler();
+                    foreach (var o in ornek) l.AddRange(Sql.Listele(o));
+                    if (dosya && (Util.IsPE || ornek.Any(o => o.Hata != null))) l.AddRange(Sql.Dosyalar(ornek, () => tur != sqlTur || IsDisposed));
+                }
+                catch (Exception ex) { hata = ex.Message; }
+                try { BeginInvoke((Action)(() => { if (tur == sqlTur) SqlDoldur(l, ornek, hata, dosya); })); } catch { }
+            }) { IsBackground = true }.Start();
+        }
+
+        void SqlDoldur(List<SqlSec> l, List<SqlOrnek> ornek, string hata, bool dosya)
+        {
+            sqlMesgul = false; btnSql.Enabled = true;
+            loading = true;
+            clbSql.Items.Clear();
+            foreach (var s in l) { int i = clbSql.Items.Add(s); clbSql.SetItemChecked(i, !s.Kapali); }
+            loading = false;
+            var giremedi = ornek.Where(o => o.Hata != null).ToList();
+            bool var_ = l.Count > 0 || giremedi.Count > 0;
+            bSql.Chk.Enabled = var_; bSql.Chk.Checked = l.Any(s => !s.Kapali);
+            if (hata != null) bSql.Aciklama.Text = "Okunamadı: " + hata;
+            else if (!var_) bSql.Aciklama.Text = Util.IsPE ? "Veritabanı dosyası (MDF) bulunamadı" : "Bu bilgisayarda SQL Server yok";
+            else if (giremedi.Count > 0 && !dosya) bSql.Aciklama.Text = "⚠ " + string.Join(", ", giremedi.Select(o => o.Ad)) + ": giriş yapılamadı, Ayrıntı'dan sa şifresini yaz" + (l.Count > 0 ? "  (" + l.Count + " veritabanı bulundu)" : "");
+            else bSql.Aciklama.Text = l.Count + (dosya ? " veritabanı dosyası, dosya kopyası olarak alınır" : " veritabanı, SQL yedeği (.bak) olarak alınır ve doğrulanır");
+            if (giremedi.Count > 0 && !dosya) { bSql.Ayarla(true); NeGenislik(); }
+            ToplamGuncelle();
+        }
+
+        List<SqlSec> SeciliSql() { return bSql.Chk.Checked && bSql.Chk.Enabled ? clbSql.CheckedItems.Cast<SqlSec>().ToList() : new List<SqlSec>(); }
 
         void NeGenislik()
         {
@@ -443,6 +698,8 @@ namespace KullaniciYedek
         void B2Hazirla()
         {
             NeGenislik();
+            if (!sqlOkundu) SqlOku();
+            if (!progOkundu) ProgOku();
             string anahtar = Util.WinDrive + "|" + string.Join("|", CheckedUsers());
             if (anahtar == hazirKullanicilar) { clbFolders.Refresh(); clbRoot.Refresh(); return; }
             hazirKullanicilar = anahtar;
@@ -699,7 +956,7 @@ namespace KullaniciYedek
                     }
             if (bKok.Chk.Checked)
                 foreach (var r in rootChecks) { if (boyutlar.TryGetValue("R|" + r, out v)) kok += v.Toplam; else eksik = true; }
-            return klasor + pst + tarayici + kok;
+            return klasor + pst + tarayici + kok + SeciliSql().Sum(s => s.Boyut);
         }
 
         void ToplamGuncelle()
@@ -712,6 +969,11 @@ namespace KullaniciYedek
             bTarayici.Boyut.Text = bTarayici.Chk.Checked ? Util.FormatSize(t) : "—";
             bKok.Boyut.Text = bKok.Chk.Checked ? (rootChecks.Count == 0 ? "seçilmedi" : Util.FormatSize(r)) : "—";
             bMail.Boyut.Text = bMail.Chk.Checked ? "✓" : "—";
+            bYazici.Boyut.Text = bYazici.Chk.Checked ? "✓" : "—";
+            bSql.Boyut.Text = bSql.Chk.Checked ? Util.FormatSize(SeciliSql().Sum(s => s.Boyut)) : "—";
+            bKisisel.Boyut.Text = bKisisel.Chk.Checked ? "✓" : "—";
+            bProg.Boyut.Text = bProg.Chk.Checked ? "✓" : "—";
+            bPc.Boyut.Text = bPc.Chk.Checked ? "✓" : "—";
             long dummy;
             chkChrome.Text = "Chrome  " + BrToplam("Chrome", out dummy);
             chkEdge.Text = "Edge  " + BrToplam("Edge", out dummy);
@@ -732,12 +994,14 @@ namespace KullaniciYedek
 
         bool B2Dogrula()
         {
+            if (sqlMesgul && MessageBox.Show(this, "Veritabanları hâlâ aranıyor. Beklemeden devam edersen yedeğe girmezler.\n\nYine de devam edilsin mi?", "Veritabanları", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return false;
+            if (!sqlMesgul && bSql.Aciklama.Text.StartsWith("⚠") && MessageBox.Show(this, "SQL Server'a giriş yapılamadı, veritabanları YEDEKLENMEYECEK.\n\nMuhasebe programı varsa verileri burada olabilir.\n\nYine de devam edilsin mi?", "Veritabanları", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return false;
             var users = CheckedUsers();
             bool herhangi = (bKlasor.Chk.Checked && folderChecks.Where(kv => users.Contains(kv.Key)).Any(kv => kv.Value.Count > 0))
                 || (bPst.Chk.Checked && lvPst.Items.Cast<ListViewItem>().Any(i => i.Checked))
                 || (bTarayici.Chk.Checked && users.Count > 0 && (chkChrome.Checked || chkEdge.Checked || chkFirefox.Checked))
                 || (bKok.Chk.Checked && rootChecks.Count > 0)
-                || (bMail.Chk.Checked && bMail.Chk.Enabled);
+                || (bMail.Chk.Checked && bMail.Chk.Enabled) || bYazici.Chk.Checked || bPc.Chk.Checked || bProg.Chk.Checked || SeciliSql().Count > 0 || (bKisisel.Chk.Checked && users.Count > 0 && (chkImza.Checked || chkNot.Checked || chkDuzen.Checked));
             if (!herhangi) { MessageBox.Show(this, "Yedeklenecek bir şey seçilmedi.", "Ne yedeklensin"); return false; }
             return true;
         }
@@ -766,27 +1030,99 @@ namespace KullaniciYedek
             txtDosyaAdi = new TextBox { Left = 0, Top = 156, Width = 600, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 10.5f) };
             txtHedefKlasor.TextChanged += (s, e) => { if (!hedefYaziliyor) hedefElle = true; BosAlanGuncelle(); };
             txtDosyaAdi.TextChanged += (s, e) => { if (!hedefYaziliyor) adElle = true; };
-            lblBos = new Label { Left = 0, Top = 200, AutoSize = true, Font = new Font("Segoe UI", 10f, FontStyle.Bold) };
-            chkKapat = new CheckBox { Text = "Yedek bitince bilgisayarı kapat (1 dakika geri sayımla, iptal edilebilir)", Left = 0, Top = 244, AutoSize = true };
+            lblPcDisk = new Label { Text = "Diskler okunuyor…", Left = 0, Top = 194, AutoSize = true, Font = new Font("Segoe UI", 10f, FontStyle.Bold) };
+            lvDisk = new ListView { Left = 0, Top = 218, Width = 860, Height = 112, View = View.Details, FullRowSelect = true, MultiSelect = false, HideSelection = false, BorderStyle = BorderStyle.FixedSingle, HeaderStyle = ColumnHeaderStyle.Nonclickable };
+            lvDisk.Columns.Add("Sürücü", 150); lvDisk.Columns.Add("Fiziksel disk", 270); lvDisk.Columns.Add("Tür", 60); lvDisk.Columns.Add("Boş / Toplam", 160); lvDisk.Columns.Add("Durum", 215);
+            lvDisk.Click += (s, e) =>
+            {
+                if (lvDisk.SelectedItems.Count == 0) return;
+                var d = (SurucuBilgi)lvDisk.SelectedItems[0].Tag;
+                if (d.Kilitli) { MessageBox.Show(this, d.Harf + " BitLocker ile kilitli, önce kilidini aç.", "Nereye"); return; }
+                txtHedefKlasor.Text = AltKlasor(Path.Combine(d.Harf, "Yedekler"));
+            };
+            p.Controls.Add(lblPcDisk); p.Controls.Add(lvDisk);
+            p.Resize += (s, e) => lvDisk.Width = Math.Max(600, p.ClientSize.Width - 24);
+            lblBos = new Label { Left = 0, Top = 338, AutoSize = true, Font = new Font("Segoe UI", 10f, FontStyle.Bold) };
+            chkKapat = new CheckBox { Text = "Yedek bitince bilgisayarı kapat (1 dakika geri sayımla, iptal edilebilir)", Left = 0, Top = 386, AutoSize = true };
             p.Controls.AddRange(new Control[] { txtHedefKlasor, btnGoz, txtDosyaAdi, lblBos, chkKapat });
-            Lbl(p, "Yarım kalmış bir yedeği seçersen kaldığı yerden devam edilir.", 0, 280, false, "soluk");
+            Lbl(p, "Yarım kalmış bir yedeği seçersen kaldığı yerden devam edilir.", 0, 412, false, "soluk");
             return p;
         }
 
-        string Musteri { get { return Util.DosyaAdi(txtMusteri.Text); } }
+        // ----- fiziksel diskler ve BitLocker uyarısı -----
+        ListView lvDisk;
+        Label lblPcDisk, lblUyari;
+        List<SurucuBilgi> diskler = new List<SurucuBilgi>();
+        SurucuBilgi WinDisk { get { return Disk.Bul(diskler, Util.WinDrive); } }
+
+        static string DiskYazi(SurucuBilgi d)
+        {
+            if (d.Ag) return "Ağ sürücüsü";
+            return (d.Diskler.Count == 0 ? "?" : "Disk " + string.Join("+", d.Diskler)) + (d.Model != "" ? " · " + d.Model : "") + (d.Usb ? " (USB)" : "") + (d.Stil != "" ? " · " + d.Stil : "");
+        }
+
+        void DiskleriOku()
+        {
+            new Thread(() =>
+            {
+                List<SurucuBilgi> l;
+                try { l = Disk.Liste(); } catch { l = new List<SurucuBilgi>(); }
+                try { BeginInvoke((Action)(() => { diskler = l; DiskDoldur(); })); } catch { }
+            }) { IsBackground = true }.Start();
+        }
+
+        void DiskDoldur()
+        {
+            var w = WinDisk;
+            lblPcDisk.Text = "Bu bilgisayar:  " + Disk.AcilisYazi(w) + (w != null && w.Diskler.Count > 0 ? "   —   Windows " + DiskYazi(w) + " üzerinde" : "") + (w == null || !w.BitLockerOkundu ? "   (BitLocker durumu okunamadı)" : "");
+            lvDisk.Items.Clear();
+            foreach (var d in diskler)
+            {
+                bool ayni = Disk.AyniDisk(d, w);
+                string durum = d.Kilitli ? "BitLocker, kilitli" : d == w ? "Windows diski, seçme" : ayni ? "Windows ile aynı disk, seçme" : !d.Ag && (d.Diskler.Count == 0 || w == null || w.Diskler.Count == 0) ? "Diski okunamadı, kontrol et" : "Uygun";
+                if (d.BitLocker && !d.Kilitli) durum += " (BitLocker)";
+                var it = new ListViewItem(new[] { d.Harf.TrimEnd('\\') + (d.Etiket != "" ? "  " + d.Etiket : ""), d.Ag ? "Ağ sürücüsü" : DiskYazi(new SurucuBilgi { Diskler = d.Diskler, Model = d.Model, Usb = d.Usb }), d.Stil,
+                    d.Toplam < 0 ? "—" : Util.FormatSize(d.Bos) + " / " + Util.FormatSize(d.Toplam), durum }) { Tag = d };
+                lvDisk.Items.Add(it);
+            }
+            DiskRenk();
+            var bl = diskler.Where(d => d.BitLocker && (d == w || Disk.AyniDisk(d, w))).Select(d => d.Harf.TrimEnd('\\')).ToList();
+            lblUyari.Text = "⚠  DİKKAT: Bu PC'de BitLocker aktif (" + string.Join(", ", bl) + "). Aynı fiziksel diske yedekleme! Harici disk ya da NAS seç.";
+            bitlockerVar = bl.Count > 0;
+            UyariGoster();
+            if (!hedefElle) { hedefYaziliyor = true; txtHedefKlasor.Text = AltKlasor(VarsayilanKlasor()); hedefYaziliyor = false; }
+            BosAlanGuncelle();
+        }
+
+        bool bitlockerVar;
+        void UyariGoster() { if (lblUyari != null) lblUyari.Visible = bitlockerVar && mod != Mod.Geri; }
+
+        void DiskRenk()
+        {
+            if (lvDisk == null) return;
+            foreach (ListViewItem it in lvDisk.Items)
+            {
+                var d = (SurucuBilgi)it.Tag;
+                it.ForeColor = d.Kilitli || Disk.AyniDisk(d, WinDisk) ? tema.Hata : tema.Yazi;
+            }
+        }
+
+        string[] FirmaKisi { get { return new[] { Util.DosyaAdi(txtMusteri.Text), Util.DosyaAdi(txtKisi.Text) }.Where(x => x.Length > 0).ToArray(); } }
+        string AltKlasor(string kok) { return kok == "" ? "" : Path.Combine(new[] { kok }.Concat(FirmaKisi).ToArray()); }
 
         void B3Hazirla()
         {
             hedefYaziliyor = true;
             if (!hedefElle || string.IsNullOrWhiteSpace(txtHedefKlasor.Text))
-                txtHedefKlasor.Text = Musteri.Length > 0 ? Path.Combine(YedekKlasoru, Musteri) : YedekKlasoru;
+                txtHedefKlasor.Text = AltKlasor(VarsayilanKlasor());
             if (!adElle || string.IsNullOrWhiteSpace(txtDosyaAdi.Text))
             {
                 string pc = Util.IsPE ? (CheckedUsers().FirstOrDefault() ?? "PE") : Environment.MachineName;
-                txtDosyaAdi.Text = (Musteri.Length > 0 ? Musteri + "_" : "") + pc + "_" + DateTime.Now.ToString("yyyyMMdd_HHmm") + ".zip";
+                txtDosyaAdi.Text = (FirmaKisi.Length > 0 ? string.Join("_", FirmaKisi) : pc) + "_" + DateTime.Now.ToString("yyyyMMdd_HHmm") + ".zip";
             }
             hedefYaziliyor = false;
             BosAlanGuncelle();
+            DiskleriOku();
         }
 
         void BosAlanGuncelle()
@@ -794,10 +1130,13 @@ namespace KullaniciYedek
             if (lblBos == null || bKlasor == null) return;
             bool eksik; long k, p, t, r;
             long gerek = SecimBoyutu(out eksik, out k, out p, out t, out r);
+            if (txtHedefKlasor.Text.Trim() == "") { lblBos.ForeColor = tema.Hata; lblBos.Text = "⚠ Yedek yeri seç: harici disk tak ya da Gözat ile NAS seç."; return; }
             long bos = Util.BosAlan(txtHedefKlasor.Text);
             string s = "Hedefte boş alan: " + (bos < 0 ? "bilinmiyor" : Util.FormatSize(bos)) + "     Seçilen: " + Util.FormatSize(gerek) + (eksik ? " (hesaplanıyor…)" : "");
             if (bos >= 0 && bos < gerek) { s += "  — yer yetmeyebilir!"; lblBos.ForeColor = tema.Hata; }
             else lblBos.ForeColor = bos >= 0 ? tema.Basari : tema.Soluk;
+            if (GeciciMi(txtHedefKlasor.Text.Trim())) { s += "\n⚠ Burası geçici klasör, içindekiler silinir. Başka yer seç."; lblBos.ForeColor = tema.Hata; }
+            else if (Disk.AyniDisk(Disk.Bul(diskler, txtHedefKlasor.Text.Trim()), WinDisk)) { s += "\n⚠ Seçilen yer Windows ile aynı fiziksel diskte. Disk silinirse yedek de gider."; lblBos.ForeColor = tema.Hata; }
             lblBos.Text = s;
         }
 
@@ -813,6 +1152,7 @@ namespace KullaniciYedek
             if (string.IsNullOrWhiteSpace(txtHedefKlasor.Text) || string.IsNullOrWhiteSpace(txtDosyaAdi.Text)) { MessageBox.Show(this, "Klasör ve dosya adını yaz.", "Nereye"); return false; }
             string target;
             try { target = Path.GetFullPath(HedefYol()); } catch { MessageBox.Show(this, "Geçersiz yol.", "Nereye"); return false; }
+            if (GeciciMi(target)) { MessageBox.Show(this, "Burası geçici klasör, yedek silinir. Başka bir yer seç.", "Nereye", MessageBoxButtons.OK, MessageBoxIcon.Warning); return false; }
             if (File.Exists(target))
             {
                 var plan = BackupEngine.ReadPlanIfIncomplete(target);
@@ -824,8 +1164,8 @@ namespace KullaniciYedek
                 }
                 else if (MessageBox.Show(this, "Bu isimde dosya var, üzerine yazılsın mı?\n" + target, "Nereye", MessageBoxButtons.YesNo) != DialogResult.Yes) return false;
             }
-            if (target.StartsWith(Util.WinDrive, StringComparison.OrdinalIgnoreCase) &&
-                MessageBox.Show(this, "Yedek, yedeklenen diskin üzerine kaydediliyor. Format öncesiyse NAS veya harici disk seçmen gerekir.\n\nYine de devam edilsin mi?", "Uyarı", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return false;
+            if ((target.StartsWith(Util.WinDrive, StringComparison.OrdinalIgnoreCase) || Disk.AyniDisk(Disk.Bul(diskler, target), WinDisk)) &&
+                MessageBox.Show(this, "Yedek, Windows ile AYNI FİZİKSEL DİSKE kaydediliyor." + (bitlockerVar ? "\nBu diskte BitLocker aktif." : "") + "\n\nDisk silinir ya da bölümleri kaldırılırsa yedek de gider. Harici disk veya NAS seç.\n\nYine de devam edilsin mi?", "Aynı fiziksel disk", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return false;
             bool eksik; long k, p, t, rr;
             long gerek = SecimBoyutu(out eksik, out k, out p, out t, out rr);
             long bos = Util.BosAlan(txtHedefKlasor.Text);
@@ -855,12 +1195,15 @@ namespace KullaniciYedek
                 Edge = bTarayici.Chk.Checked && chkEdge.Checked,
                 Firefox = bTarayici.Chk.Checked && chkFirefox.Checked,
                 Mail = bMail.Chk.Checked && bMail.Chk.Enabled, MailUser = Environment.UserName,
+                Yazicilar = bYazici.Chk.Checked && bYazici.Chk.Enabled, PcBilgi = bPc.Chk.Checked, Programlar = bProg.Chk.Checked,
+                Imzalar = bKisisel.Chk.Checked && chkImza.Checked, Notlar = bKisisel.Chk.Checked && chkNot.Checked, Duzen = bKisisel.Chk.Checked && chkDuzen.Checked,
+                Veritabanlari = SeciliSql(), SqlServisDurdur = chkSqlDosya.Checked,
                 Target = Path.GetFullPath(HedefYol()),
                 Psts = bPst.Chk.Checked ? lvPst.Items.Cast<ListViewItem>().Where(i => i.Checked && !((PstItem)i.Tag).IsOst).Select(i => ((PstItem)i.Tag).Path).ToList() : new List<string>(),
                 RootDrive = Util.WinDrive,
                 RootFolders = bKok.Chk.Checked ? rootChecks.ToList() : new List<string>(),
                 Computer = Util.IsPE ? "(PE) " + string.Join(",", users) : Environment.MachineName,
-                Customer = txtMusteri.Text.Trim()
+                Customer = txtMusteri.Text.Trim(), Kisi = txtKisi.Text.Trim()
             };
             foreach (var u in users)
             {
@@ -880,7 +1223,8 @@ namespace KullaniciYedek
             bool eksik; long k, p, t, r;
             long top = SecimBoyutu(out eksik, out k, out p, out t, out r);
             var sb = new StringBuilder();
-            if (o.Customer.Length > 0) sb.AppendLine("Müşteri:  " + o.Customer);
+            if (o.Customer.Length > 0) sb.AppendLine("Firma:  " + o.Customer);
+            if (o.Kisi.Length > 0) sb.AppendLine("Kullanan kişi:  " + o.Kisi);
             sb.AppendLine("Kullanıcılar:  " + (o.Users.Count == 0 ? "—" : string.Join(", ", o.Users.Select(u => u.Name))));
             sb.AppendLine();
             if (o.Users.Any(u => u.Klasorler.Count > 0))
@@ -904,9 +1248,23 @@ namespace KullaniciYedek
             if (br.Count > 0 && o.Users.Count > 0) sb.AppendLine("Tarayıcılar  (" + Util.FormatSize(t) + "):  " + string.Join(", ", br));
             if (o.RootFolders.Count > 0) sb.AppendLine(o.RootDrive + " ana dizin klasörleri  (" + Util.FormatSize(r) + "):  " + string.Join(", ", o.RootFolders));
             sb.AppendLine("Mail hesapları:  " + (o.Mail ? "alınacak" : "alınmayacak"));
+            if (o.Veritabanlari.Count > 0)
+            {
+                sb.AppendLine("SQL veritabanları  (" + Util.FormatSize(o.Veritabanlari.Sum(v => v.Boyut)) + "):");
+                foreach (var v in o.Veritabanlari) sb.AppendLine("   " + v);
+                if (o.Veritabanlari.Any(v => v.Dosya != null) && !Util.IsPE) sb.AppendLine("   ⚠ Kopyalama sırasında SQL servisi durur, sonra yeniden başlatılır.");
+            }
+            else if (bSql.Aciklama.Text.StartsWith("⚠")) sb.AppendLine("SQL veritabanları:  ⚠ ALINMAYACAK — SQL Server'a giriş yapılamadı");
+            if (o.Imzalar || o.Notlar) sb.AppendLine("Outlook imzaları / Yapışkan Notlar:  alınacak");
+            if (o.Duzen) sb.AppendLine("Masaüstü simge konumları:  alınacak");
+            sb.AppendLine("Yazıcılar:  " + (o.Yazicilar ? "alınacak" : "alınmayacak"));
+            sb.AppendLine("Kurulu program listesi:  " + (o.Programlar ? "alınacak" : "alınmayacak"));
+            sb.AppendLine("Ağ sürücüleri, Wi-Fi, anahtarlar:  " + (o.PcBilgi ? "alınacak" : "alınmayacak"));
             sb.AppendLine();
             sb.AppendLine("Toplam (sıkıştırma öncesi):  " + Util.FormatSize(top) + (eksik ? "  (bazı boyutlar hâlâ hesaplanıyor)" : ""));
             sb.AppendLine("Yedek dosyası:  " + o.Target);
+            var hd = Disk.Bul(diskler, o.Target);
+            if (hd != null) sb.AppendLine("Hedef disk:  " + DiskYazi(hd) + (Disk.AyniDisk(hd, WinDisk) ? "   ⚠ WINDOWS İLE AYNI FİZİKSEL DİSK" : ""));
             sb.AppendLine("Rapor:  yedeğin yanına _rapor.txt olarak yazılır");
             sb.AppendLine("Bitince kapat:  " + (chkKapat.Checked ? "evet" : "hayır"));
             txtOzet.Text = sb.ToString();
@@ -917,7 +1275,8 @@ namespace KullaniciYedek
         {
             if (Util.IsPE) return true;
             var procs = new List<string>();
-            if (o.Psts.Count > 0) procs.Add("outlook");
+            if (o.Psts.Count > 0 || o.Imzalar) procs.Add("outlook");
+            if (o.Notlar) procs.Add("Microsoft.Notes");
             if (o.Chrome) procs.Add("chrome");
             if (o.Edge) procs.Add("msedge");
             if (o.Firefox) procs.Add("firefox");
@@ -942,7 +1301,7 @@ namespace KullaniciYedek
         TextBox txtRFile;
         Label lblRInfo;
         DataGridView dgvUsers, dgvSecim, dgvPst, dgvRoot;
-        CheckBox chkRMail, chkRKapat;
+        CheckBox chkRMail, chkRKapat, chkRYazici, chkRWifi, chkRAg, chkRImza, chkRNot, chkRSql, chkRDuzen;
         ComboBox cmbRDrive;
         TextBox txtROzet;
         BackupManifest restoreManifest;
@@ -1015,7 +1374,14 @@ namespace KullaniciYedek
             dgvRoot.Columns.Add(new DataGridViewCheckBoxColumn { Name = "on", HeaderText = "Koy", Width = 45 });
             dgvRoot.Columns.Add(new DataGridViewTextBoxColumn { Name = "target", HeaderText = "Konacağı yer", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill });
             chkRMail = new CheckBox { Text = "Mail hesap listesini masaüstüne \"Mail Hesapları.txt\" olarak koy", Left = 0, Top = 452, AutoSize = true };
-            p.Controls.AddRange(new Control[] { dgvSecim, dgvPst, dgvRoot, chkRMail });
+            chkRImza = new CheckBox { Text = "Outlook imzaları ve otomatik tamamlama", Left = 0, Top = 556, AutoSize = true };
+            chkRNot = new CheckBox { Text = "Yapışkan Notlar", Left = 0, Top = 582, AutoSize = true };
+            chkRDuzen = new CheckBox { Text = "Masaüstü simge konumları (masaüstü birkaç saniye kapanıp açılır)", Left = 0, Top = 634, AutoSize = true };
+            chkRSql = new CheckBox { Text = "SQL yedeklerini klasöre çıkar", Left = 0, Top = 608, AutoSize = true };
+            chkRYazici = new CheckBox { Text = "Yazıcıları geri yükle", Left = 0, Top = 478, AutoSize = true };
+            chkRWifi = new CheckBox { Text = "Wi-Fi ağlarını şifreleriyle ekle", Left = 0, Top = 504, AutoSize = true };
+            chkRAg = new CheckBox { Text = "Ağ sürücülerini bağla", Left = 0, Top = 530, AutoSize = true };
+            p.Controls.AddRange(new Control[] { dgvSecim, dgvPst, dgvRoot, chkRMail, chkRYazici, chkRWifi, chkRAg, chkRImza, chkRNot, chkRSql, chkRDuzen });
             p.Resize += (s, e) => { int w = Math.Max(600, p.ClientSize.Width - 24); dgvSecim.Width = dgvPst.Width = dgvRoot.Width = w; };
             return p;
         }
@@ -1067,7 +1433,8 @@ namespace KullaniciYedek
             restoreManifest = m;
             txtRFile.Text = path;
             var sb = new StringBuilder();
-            if (!string.IsNullOrEmpty(m.Customer)) sb.AppendLine("Müşteri:  " + m.Customer);
+            if (!string.IsNullOrEmpty(m.Customer)) sb.AppendLine("Firma:  " + m.Customer);
+            if (!string.IsNullOrEmpty(m.Kisi)) sb.AppendLine("Kullanan kişi:  " + m.Kisi);
             sb.AppendLine("Bilgisayar:  " + m.Computer);
             sb.AppendLine("Tarih:  " + m.Date.ToString("dd.MM.yyyy HH:mm"));
             try { sb.AppendLine("Dosya boyutu:  " + Util.FormatSize(new FileInfo(path).Length)); } catch { }
@@ -1076,6 +1443,10 @@ namespace KullaniciYedek
             sb.AppendLine("Outlook PST:  " + m.Psts.Count);
             sb.AppendLine("Ana dizin klasörleri:  " + (m.RootFolders.Count == 0 ? "—" : string.Join(", ", m.RootFolders)));
             sb.AppendLine("Mail listesi:  " + (m.HasMailList ? "var (" + m.MailUser + ")" : "yok"));
+            sb.AppendLine("SQL veritabanları:  " + (m.Veritabanlari.Count == 0 ? "—" : string.Join(", ", m.Veritabanlari)));
+            sb.AppendLine("Yazıcılar:  " + (m.HasPrinters ? "var" : "yok"));
+            sb.AppendLine("Wi-Fi ağı:  " + m.WifiCount);
+            sb.AppendLine("Ağ sürücüleri:  " + (m.AgSuruculeri.Count == 0 ? "—" : string.Join(", ", m.AgSuruculeri.Select(a => a.Harf + " " + a.Yol))));
             lblRInfo.Text = sb.ToString();
 
             LoadRestoreTargets();
@@ -1084,6 +1455,17 @@ namespace KullaniciYedek
             foreach (var pe in m.Psts) { int r = dgvPst.Rows.Add(true, Util.FormatSize(pe.Size), pe.OriginalPath); dgvPst.Rows[r].Tag = pe; }
             dgvRoot.Rows.Clear();
             foreach (var rf in m.RootFolders) { int r = dgvRoot.Rows.Add(true, Path.Combine(Util.WinDrive, rf)); dgvRoot.Rows[r].Tag = rf; }
+            chkRImza.Checked = chkRImza.Enabled = m.Users.Any(u => u.Imzalar);
+            chkRNot.Checked = chkRNot.Enabled = m.Users.Any(u => u.Notlar);
+            chkRDuzen.Checked = chkRDuzen.Enabled = m.Users.Any(u => u.Duzen);
+            chkRSql.Checked = chkRSql.Enabled = m.Veritabanlari.Count > 0;
+            chkRSql.Text = "SQL yedeklerini (" + m.Veritabanlari.Count + ") " + SqlCikar + " klasörüne çıkar — SQL'e elle geri yüklenir";
+            chkRYazici.Checked = chkRYazici.Enabled = m.HasPrinters && Sistem.YaziciYedeklenir;
+            chkRYazici.Text = "Yazıcıları geri yükle" + (m.HasPrinters && !Sistem.YaziciYedeklenir ? "  (bu Windows'ta / PE'de desteklenmiyor)" : "");
+            chkRWifi.Checked = chkRWifi.Enabled = m.WifiCount > 0 && !Util.IsPE;
+            chkRWifi.Text = "Wi-Fi ağlarını şifreleriyle ekle (" + m.WifiCount + ")";
+            chkRAg.Checked = chkRAg.Enabled = m.AgSuruculeri.Count > 0;
+            chkRAg.Text = "Ağ sürücülerini bağla" + (m.AgSuruculeri.Count > 0 ? ":  " + string.Join(", ", m.AgSuruculeri.Select(a => a.Harf + " " + a.Yol)) : "");
             chkRMail.Enabled = m.HasMailList; chkRMail.Checked = m.HasMailList;
             Boya(this);
             return true;
@@ -1173,6 +1555,8 @@ namespace KullaniciYedek
 
         static bool Cb(DataGridViewCell c) { return c.Value is bool && (bool)c.Value; }
 
+        static string SqlCikar { get { return Path.Combine(Util.WinDrive, "SQL Yedekleri"); } }
+
         bool G3Dogrula()
         {
             dgvSecim.EndEdit(); dgvPst.EndEdit(); dgvRoot.EndEdit();
@@ -1185,9 +1569,10 @@ namespace KullaniciYedek
                 var m = new RestoreUserMap
                 {
                     Src = u, TargetProfile = Util.ProfileOf(dst),
-                    Files = Cb(r.Cells["Dosyalar"]), Chrome = Cb(r.Cells["Chrome"]), Edge = Cb(r.Cells["Edge"]), Firefox = Cb(r.Cells["Firefox"])
+                    Files = Cb(r.Cells["Dosyalar"]), Chrome = Cb(r.Cells["Chrome"]), Edge = Cb(r.Cells["Edge"]), Firefox = Cb(r.Cells["Firefox"]),
+                    Imzalar = u.Imzalar && chkRImza.Checked, Notlar = u.Notlar && chkRNot.Checked, Duzen = u.Duzen && chkRDuzen.Checked
                 };
-                if (m.Files || m.Chrome || m.Edge || m.Firefox) o.Users.Add(m);
+                if (m.Files || m.Chrome || m.Edge || m.Firefox || m.Imzalar || m.Notlar || m.Duzen) o.Users.Add(m);
             }
             foreach (DataGridViewRow r in dgvPst.Rows)
             {
@@ -1206,7 +1591,16 @@ namespace KullaniciYedek
                 string mu = TargetFor(restoreManifest.MailUser ?? "") ?? o.Users.Select(x => Path.GetFileName(x.TargetProfile)).FirstOrDefault() ?? Environment.UserName;
                 o.MailDesktop = Path.Combine(Util.ProfileOf(mu), "Desktop");
             }
-            if (o.Users.Count == 0 && o.Psts.Count == 0 && o.Roots.Count == 0 && o.MailDesktop == null)
+            if (chkRSql.Enabled && chkRSql.Checked) o.SqlKlasor = SqlCikar;
+            o.Yazicilar = chkRYazici.Enabled && chkRYazici.Checked;
+            o.Wifi = chkRWifi.Enabled && chkRWifi.Checked;
+            if (chkRAg.Enabled && chkRAg.Checked)
+                foreach (var g in restoreManifest.AgSuruculeri.GroupBy(a => a.Kullanici))
+                {
+                    string dst = TargetFor(g.Key);
+                    if (dst != null) o.AgSuruculeri.Add(new AgHedef { Profil = Util.ProfileOf(dst), Suruculer = g.ToList() });
+                }
+            if (o.Users.Count == 0 && o.Psts.Count == 0 && o.Roots.Count == 0 && o.MailDesktop == null && o.SqlKlasor == null && !o.Yazicilar && !o.Wifi && o.AgSuruculeri.Count == 0)
             {
                 MessageBox.Show(this, "Geri yüklenecek bir şey seçilmedi.", "Geri Yükle");
                 return false;
@@ -1229,11 +1623,18 @@ namespace KullaniciYedek
                 if (u.Chrome) l.Add("Chrome");
                 if (u.Edge) l.Add("Edge");
                 if (u.Firefox) l.Add("Firefox");
+                if (u.Imzalar) l.Add("Outlook imzaları");
+                if (u.Notlar) l.Add("Yapışkan Notlar");
+                if (u.Duzen) l.Add("masaüstü düzeni");
                 sb.AppendLine(u.Src.Name + "  →  " + u.TargetProfile + ":  " + string.Join(", ", l));
             }
             if (o.Psts.Count > 0) { sb.AppendLine("Outlook PST:"); foreach (var p in o.Psts) sb.AppendLine("   " + p.Target); }
             if (o.Roots.Count > 0) { sb.AppendLine("Ana dizin klasörleri:"); foreach (var r in o.Roots) sb.AppendLine("   " + r.Target); }
             if (o.MailDesktop != null) sb.AppendLine("Mail listesi:  " + Path.Combine(o.MailDesktop, "Mail Hesapları.txt"));
+            if (o.SqlKlasor != null) sb.AppendLine("SQL yedekleri:  " + o.SqlKlasor + " klasörüne çıkarılacak");
+            if (o.Yazicilar) sb.AppendLine("Yazıcılar:  geri yüklenecek");
+            if (o.Wifi) sb.AppendLine("Wi-Fi ağları:  eklenecek");
+            foreach (var a in o.AgSuruculeri) sb.AppendLine("Ağ sürücüleri  →  " + a.Profil + ":  " + string.Join(", ", a.Suruculer.Select(x => x.Harf + " " + x.Yol)) + "  (oturum kapatıp açınca görünür)");
             sb.AppendLine();
             sb.AppendLine("Var olan tarayıcı profilleri ve aynı isimli PST'ler silinmez, .eski_<tarih> olarak kenara alınır.");
             txtROzet.Text = sb.ToString();
@@ -1244,7 +1645,8 @@ namespace KullaniciYedek
         {
             if (Util.IsPE) return true;
             var procs = new List<string>();
-            if (o.Psts.Count > 0) procs.Add("outlook");
+            if (o.Psts.Count > 0 || o.Users.Any(u => u.Imzalar)) procs.Add("outlook");
+            if (o.Users.Any(u => u.Notlar)) procs.Add("Microsoft.Notes");
             if (o.Users.Any(u => u.Chrome)) procs.Add("chrome");
             if (o.Users.Any(u => u.Edge)) procs.Add("msedge");
             if (o.Users.Any(u => u.Firefox)) procs.Add("firefox");
@@ -1393,7 +1795,7 @@ namespace KullaniciYedek
                 lblHiz.Text = "—"; lblKalan.Text = "—";
                 var not = new List<string>();
                 if (eng.Bulut.Count > 0) not.Add(eng.Bulut.Count + " dosya bulutta olduğu için alınmadı (" + Util.FormatSize(eng.BulutBoyut) + ")");
-                if (eng.Atlanan.Count > 0) not.Add(eng.Atlanan.Count + " dosya okunamadı");
+                if (eng.Atlanan.Count > 0) not.Add(eng.Atlanan.Count + " öğe alınamadı");
                 lblISonuc.Text = "Bitti. " + (not.Count > 0 ? string.Join(", ", not) + " — raporda listeli." : "Hata yok.");
                 lblISonuc.ForeColor = not.Count > 0 ? tema.Hata : tema.Basari;
                 lblSimdi.Text = ilerlemeDosya;
@@ -1510,6 +1912,7 @@ namespace KullaniciYedek
             }
             miAcik.Checked = !t.Koyu; miKoyu.Checked = t.Koyu;
             Boya(this);
+            DiskRenk();
             if (kaydet) Ayar.Yaz("Tema", t.Koyu ? "koyu" : "acik");
         }
 
@@ -1522,7 +1925,8 @@ namespace KullaniciYedek
                 string tag = c.Tag as string;
                 if (c is KartButon) { ((KartButon)c).T = t; c.Invalidate(); continue; }
                 if (c is AdimCubugu) { ((AdimCubugu)c).T = t; c.Invalidate(); continue; }
-                if (c is BolumKutusu) { ((BolumKutusu)c).T = t; c.BackColor = t.Zemin; c.Invalidate(); }
+                if (c is BilgiKarti) { ((BilgiKarti)c).T = t; c.BackColor = t.Zemin; c.Invalidate(); }
+                else if (c is BolumKutusu) { ((BolumKutusu)c).T = t; c.BackColor = t.Zemin; c.Invalidate(); }
                 else if (c is Button)
                 {
                     var b = (Button)c;
@@ -1556,10 +1960,11 @@ namespace KullaniciYedek
                 }
                 else if (c is Label || c is CheckBox)
                 {
+                    if (c == lblUyari) continue;
                     if (!(c == lblBos || c == lblISonuc)) c.ForeColor = tag == "soluk" ? t.Soluk : t.Yazi;
                     c.BackColor = Color.Transparent;
                 }
-                else if (c is Panel) c.BackColor = t.Zemin;
+                else if (c is Panel && !(c is BilgiKarti)) c.BackColor = t.Zemin;
                 if (c.HasChildren && !(c is DataGridView)) Boya(c);
             }
         }

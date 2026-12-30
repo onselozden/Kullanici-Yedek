@@ -14,6 +14,15 @@ namespace KullaniciYedek
         public const string Plan = "_yedek/plan.xml";
         public const string Manifest = "_yedek/manifest.xml";
         public const string Mail = "Mail/Mail Hesapları.txt";
+        public const string Yazicilar = "Yazıcılar/Yazıcılar.printerExport";
+        public const string Wifi = "Wi-Fi";                  // Wi-Fi/<ağ>.xml
+        public const string Sql = "Veritabanları";           // Veritabanları/<örnek>/<ad>.bak
+        public const string Programlar = "Kurulu Programlar.txt";
+        public const string Imzalar = "Outlook İmzaları";     // Kullanıcılar/<ad>/Outlook İmzaları/Signatures/...
+        public const string Tamamlama = "Outlook Otomatik Tamamlama";
+        public const string Duzen = "Masaüstü Düzeni.txt";
+        public const string Notlar = "Yapışkan Notlar";
+        public const string PcBilgi = "PC Bilgileri.txt";
         public const string Kullanicilar = "Kullanıcılar";   // Kullanıcılar/<ad>/Dosyalar|Chrome|Edge|Firefox/...
         public const string Dosyalar = "Dosyalar";
         public const string AnaDizin = "Ana Dizin";          // Ana Dizin/<klasör>/...

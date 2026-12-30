@@ -15,6 +15,8 @@ namespace KullaniciYedek
         public long Size;
         public string Dest;   // geri yüklemede
         public YedekOge Rec;  // geri yüklemede
+        public Func<string> Hazirla;   // dosya sırası gelince üretilecekse (SQL yedeği)
+        public Action Bitti;
     }
 
     abstract class EngineBase
@@ -145,7 +147,8 @@ namespace KullaniciYedek
             }
             Ayar.Yaz("YarimYedek", targetFull);
 
-            string mailTmp = null;
+            string mailTmp = null, sisTmp = null;
+            agSuruculeri = new List<AgSurucu>();
             bool cancelled = false;
             int ok = 0, fail = 0;
             try
@@ -158,6 +161,16 @@ namespace KullaniciYedek
                     if (mailTmp != null) jobs.Add(new Job { Src = mailTmp, Size = new FileInfo(mailTmp).Length, Entry = MailName });
                 }
 
+                if (o.PcBilgi || o.Yazicilar || o.Programlar)
+                {
+                    sisTmp = Path.Combine(Path.GetTempPath(), "ky_" + Util.Stamp());
+                    Directory.CreateDirectory(sisTmp);
+                    SistemEkle(o, jobs, have, sisTmp);
+                    if (Cancel) throw new OperationCanceledException();
+                }
+
+                SqlEkle(o, jobs, have, targetFull);
+
                 total = jobs.Sum(j => j.Size);
                 var todo = new List<Job>();
                 foreach (var j in jobs) { if (have.Contains(j.Entry)) done += j.Size; else todo.Add(j); }
@@ -169,26 +182,31 @@ namespace KullaniciYedek
                 {
                     if (Cancel) throw new OperationCanceledException();
                     FileStream src;
-                    try { src = Util.OkumaAc(j.Src); }
+                    string ad = j.Src;
+                    try { if (j.Hazirla != null) j.Src = j.Hazirla(); src = Util.OkumaAc(j.Src); }
+                    catch (OperationCanceledException) { throw; }
                     catch (Exception ex)
                     {
+                        if (j.Bitti != null) j.Bitti();
+                        j.Src = ad;
                         fail++; done += j.Size;
                         Atlanan.Add(j.Src + "  →  " + ex.Message);
                         L("  ! Atlandı: " + j.Src + " → " + ex.Message);
                         continue;
                     }
                     long startDone = done;
-                    using (src)
+                    try { using (src)
                     {
                         DateTime t = DateTime.Now;
                         try { t = File.GetLastWriteTime(j.Src); } catch { }
                         bool compress = !Util.StoreExt.Contains(Path.GetExtension(j.Src));
-                        string name = j.Src;
+                        string name = ad;
                         w.Ekle(j.Entry, t, src, compress, n => { done += n; P(name, false); }, () => Cancel);
-                    }
+                    } }
+                    finally { if (j.Bitti != null) j.Bitti(); }
                     done = startDone + j.Size;
-                    ok++;
-                    if (done - lastCommitBytes > (256L << 20) || commitTimer.ElapsedMilliseconds > 15000 || j.Entry.StartsWith(Bolum.Pst + "/"))
+                    ok++; yazilan.Add(j.Entry);
+                    if (done - lastCommitBytes > (256L << 20) || commitTimer.ElapsedMilliseconds > 15000 || j.Entry.StartsWith(Bolum.Pst + "/") || j.Entry.StartsWith(Bolum.Sql + "/"))
                     {
                         w.Commit(); lastCommitBytes = done; commitTimer.Restart();
                     }
@@ -205,7 +223,7 @@ namespace KullaniciYedek
 
                 var man = new BackupManifest
                 {
-                    Customer = o.Customer,
+                    Customer = o.Customer, Kisi = o.Kisi,
                     Computer = o.Computer ?? Environment.MachineName,
                     Date = DateTime.Now,
                     AppVersion = typeof(BackupEngine).Assembly.GetName().Version.ToString(),
@@ -214,7 +232,11 @@ namespace KullaniciYedek
                     RootDrive = o.RootDrive,
                     RootFolders = jobsRoots,
                     HasMailList = have.Contains(MailName) || todo.Any(j => j.Entry == MailName),
-                    MailUser = o.MailUser
+                    MailUser = o.MailUser,
+                    HasPrinters = have.Contains(Bolum.Yazicilar) || todo.Any(j => j.Entry == Bolum.Yazicilar),
+                    WifiCount = have.Concat(todo.Select(j => j.Entry)).Distinct().Count(x => x.StartsWith(Bolum.Wifi + "/")),
+                    Veritabanlari = o.Veritabanlari.Where(v => yazilan.Contains(Sql.Giris(v)) || have.Contains(Sql.Giris(v))).Select(v => v.Dosya ?? v.Ornek + "\\" + v.Ad).ToList(),
+                    AgSuruculeri = agSuruculeri
                 };
                 w.EkleBayt(ManifestName, ToXml(man));
                 w.Bitir();
@@ -223,8 +245,10 @@ namespace KullaniciYedek
             catch (OperationCanceledException) { cancelled = true; }
             finally
             {
+                if (durdurulan.Count > 0) { L("SQL servisleri başlatılıyor..."); try { Sql.ServisleriBaslat(durdurulan, L); } catch (Exception ex) { L("  ! " + ex.Message); } }
                 w.Dispose();
                 if (mailTmp != null) try { File.Delete(mailTmp); } catch { }
+                if (sisTmp != null) try { Directory.Delete(sisTmp, true); } catch { }
             }
 
             if (cancelled)
@@ -246,6 +270,130 @@ namespace KullaniciYedek
             if (RaporYolu != null) L("Rapor: " + RaporYolu);
         }
 
+        List<AgSurucu> agSuruculeri;
+        bool yaziciAtlandi;
+        List<string> durdurulan = new List<string>();
+        readonly HashSet<string> yazilan = new HashSet<string>(StringComparer.Ordinal);
+
+        // SQL Server veritabanları: her biri sırası gelince yedeklenir, zip'e yazılır, geçici dosyası silinir
+        void SqlEkle(BackupOptions o, List<Job> jobs, HashSet<string> have, string targetFull)
+        {
+            var secili = o.Veritabanlari.Where(v => !v.Kapali).ToList();
+            if (secili.Count == 0) return;
+            L("Veritabanları: " + secili.Count);
+            if (o.SqlServisDurdur && !Util.IsPE && secili.Any(v => v.Dosya != null && !have.Contains(Sql.Giris(v)))) durdurulan = Sql.ServisleriDurdur(L);
+            // Dosya kopyaları önce: servis kısa süre kapalı kalsın
+            var dosyalar = secili.Where(v => v.Dosya != null).ToList();
+            int kalan = dosyalar.Count(v => !have.Contains(Sql.Giris(v)));
+            var yeni = new List<Job>();
+            foreach (var v in dosyalar)
+                yeni.Add(new Job { Src = v.Dosya, Size = v.Boyut, Entry = Sql.Giris(v), Bitti = () => { if (--kalan == 0 && durdurulan.Count > 0) Sql.ServisleriBaslat(durdurulan, L); } });
+            foreach (var v0 in secili.Where(x => x.Dosya == null))
+            {
+                var v = v0; string bak = null, tmp = null;
+                yeni.Add(new Job
+                {
+                    Src = "SQL: " + v.Ornek + "\\" + v.Ad, Size = v.Boyut, Entry = Sql.Giris(v),
+                    Hazirla = () =>
+                    {
+                        L("  SQL yedeği alınıyor: " + v.Ornek + "\\" + v.Ad);
+                        bak = Sql.YedekAl(v, Path.GetDirectoryName(targetFull), () => Cancel, s => P("SQL  " + s, true), out tmp);
+                        L("  Alındı ve doğrulandı: " + v.Ad + " (" + Util.FormatSize(new FileInfo(bak).Length) + ")");
+                        return bak;
+                    },
+                    Bitti = () =>
+                    {
+                        if (bak != null) try { File.Delete(bak); } catch (Exception ex) { L("  ! Geçici dosya silinemedi: " + bak + " → " + ex.Message); }
+                        if (tmp != null) try { Directory.Delete(tmp, true); } catch { }
+                        bak = tmp = null;
+                    }
+                });
+            }
+            jobs.InsertRange(0, yeni);
+        }
+
+        // Outlook imzaları, otomatik tamamlama ve Yapışkan Notlar
+        void KisiselEkle(BackupOptions o, List<Job> jobs, UserSel u, UserEntry ue, string targetFull, Action<string> err)
+        {
+            int n = jobs.Count;
+            if (o.Imzalar)
+            {
+                foreach (var k in Paths.ImzaKlasorleri)
+                {
+                    string d = Path.Combine(u.Profile, Paths.OutlookOrtak, k);
+                    if (Directory.Exists(d)) AddDir(jobs, d, Util.Entry(Bolum.Kullanicilar, u.Name, Bolum.Imzalar, k), targetFull, err);
+                }
+                string rc = Path.Combine(u.Profile, Paths.RoamCache);
+                if (Directory.Exists(rc))
+                    foreach (var f in new DirectoryInfo(rc).GetFiles("Stream_Autocomplete*.dat"))
+                        jobs.Add(new Job { Src = f.FullName, Size = f.Length, Entry = Util.Entry(Bolum.Kullanicilar, u.Name, Bolum.Tamamlama, f.Name) });
+                ue.Imzalar = jobs.Count > n;
+                if (ue.Imzalar) L("  " + u.Name + " Outlook imza / otomatik tamamlama: " + (jobs.Count - n) + " dosya");
+            }
+            n = jobs.Count;
+            if (o.Notlar)
+            {
+                string d = Path.Combine(u.Profile, Paths.Notlar);
+                if (File.Exists(Path.Combine(d, "plum.sqlite"))) AddDir(jobs, d, Util.Entry(Bolum.Kullanicilar, u.Name, Bolum.Notlar), targetFull, err);
+                ue.Notlar = jobs.Count > n;
+                if (ue.Notlar) L("  " + u.Name + " Yapışkan Notlar alındı");
+            }
+            string dz = o.Duzen ? Sistem.DuzenOku(u.Profile) : null;
+            ue.Duzen = dz != null;
+            if (dz != null)
+            {
+                string t = Path.Combine(Path.GetTempPath(), "ky_duzen_" + Guid.NewGuid().ToString("N") + ".txt");
+                jobs.Add(new Job { Src = u.Name + " masaüstü düzeni", Size = dz.Length, Entry = Util.Entry(Bolum.Kullanicilar, u.Name, Bolum.Duzen),
+                    Hazirla = () => { File.WriteAllText(t, dz, Encoding.ASCII); return t; }, Bitti = () => { try { File.Delete(t); } catch { } } });
+                L("  " + u.Name + " masaüstü simge düzeni alındı");
+            }
+        }
+
+        // Yazıcılar, Wi-Fi, ağ sürücüleri ve anahtarlar
+        void SistemEkle(BackupOptions o, List<Job> jobs, HashSet<string> have, string tmp)
+        {
+            Action<string, string> ekle = (dosya, ad) => jobs.Add(new Job { Src = dosya, Size = new FileInfo(dosya).Length, Entry = ad });
+            if (o.PcBilgi)
+            {
+                L("Ağ sürücüleri, Wi-Fi ve anahtarlar okunuyor...");
+                try
+                {
+                    agSuruculeri = Sistem.AgSuruculeri(o.Users, L);
+                    foreach (var a in agSuruculeri) L("  " + a.Kullanici + ": " + a.Harf + "  " + a.Yol);
+                    if (!have.Contains(Bolum.PcBilgi))
+                    {
+                        string wk = Path.Combine(tmp, "wifi"); Directory.CreateDirectory(wk);
+                        L("  Wi-Fi ağı: " + Sistem.WifiAl(wk, L));
+                        foreach (var f in Directory.GetFiles(wk, "*.xml")) ekle(f, Util.Entry(Bolum.Wifi, Path.GetFileName(f)));
+                        string t = Path.Combine(tmp, "pc.txt");
+                        File.WriteAllText(t, (string.IsNullOrEmpty(o.Customer) ? "" : "Firma: " + o.Customer + "\r\n") + (string.IsNullOrEmpty(o.Kisi) ? "" : "Kullanan kişi: " + o.Kisi + "\r\n") + Sistem.PcBilgi(o.Users, agSuruculeri, wk, Disk.Liste()), new UTF8Encoding(true));
+                        ekle(t, Bolum.PcBilgi);
+                    }
+                }
+                catch (Exception ex) { L("  ! PC bilgileri alınamadı: " + ex.Message); Atlanan.Add("PC bilgileri  →  " + ex.Message); }
+            }
+            if (o.Programlar && !have.Contains(Bolum.Programlar))
+                try
+                {
+                    string pr = Path.Combine(tmp, "programlar.txt");
+                    File.WriteAllText(pr, Sistem.Programlar(o.Users), new UTF8Encoding(true));
+                    ekle(pr, Bolum.Programlar);
+                    L("Kurulu program listesi alındı.");
+                }
+                catch (Exception ex) { L("  ! Program listesi alınamadı: " + ex.Message); Atlanan.Add("Kurulu program listesi  →  " + ex.Message); }
+            if (o.Yazicilar && !have.Contains(Bolum.Yazicilar) && !Cancel)
+            {
+                // Yalnızca PDF, XPS, faks gibi sanal yazıcılar varsa yedeklenecek bir şey yok
+                bool yaziciYok = false; try { yaziciYok = Sistem.YaziciAdlari().Count == 0; } catch { }
+                if (yaziciYok) { L("Bu PC'ye doğrudan kurulu yazıcı yok, yazıcı yedeği atlandı (paylaşımdan bağlılar PC Bilgileri'nde yazar)."); yaziciAtlandi = true; return; }
+                L("Yazıcılar yedekleniyor (birkaç dakika sürebilir)...");
+                string y = Path.Combine(tmp, "yazicilar.printerExport");
+                bool ok = false;
+                try { ok = Sistem.YaziciAl(y, () => Cancel, L); } catch (Exception ex) { L("  ! " + ex.Message); }
+                if (ok) ekle(y, Bolum.Yazicilar); else if (!Cancel) Atlanan.Add("Yazıcılar  →  yedek alınamadı, listesi \"PC Bilgileri.txt\" içinde");
+            }
+        }
+
         string Rapor(BackupOptions o, int dosya, int ok, int fail, long toplam, List<Job> todo)
         {
             var sb = new StringBuilder();
@@ -253,7 +401,8 @@ namespace KullaniciYedek
             sb.AppendLine("Hazırlayan program: Kullanıcı Yedek " + typeof(BackupEngine).Assembly.GetName().Version.ToString(3));
             sb.AppendLine("Tarih        : " + DateTime.Now.ToString("dd.MM.yyyy HH:mm"));
             sb.AppendLine("Bilgisayar   : " + (o.Computer ?? Environment.MachineName));
-            if (!string.IsNullOrEmpty(o.Customer)) sb.AppendLine("Müşteri      : " + o.Customer);
+            if (!string.IsNullOrEmpty(o.Customer)) sb.AppendLine("Firma        : " + o.Customer);
+            if (!string.IsNullOrEmpty(o.Kisi)) sb.AppendLine("Kullanan kişi: " + o.Kisi);
             sb.AppendLine("Yedek dosyası: " + o.Target);
             sb.AppendLine("Toplam       : " + dosya + " dosya, " + Util.FormatSize(toplam));
             sb.AppendLine("Bu oturumda yazılan: " + ok + " dosya" + (fail > 0 ? ", atlanan: " + fail : ""));
@@ -265,6 +414,9 @@ namespace KullaniciYedek
                 var br = new List<string>();
                 if (u.Chrome) br.Add("Chrome"); if (u.Edge) br.Add("Edge"); if (u.Firefox) br.Add("Firefox");
                 if (br.Count > 0) sb.AppendLine("  Tarayıcı  : " + string.Join(", ", br));
+                if (u.Imzalar) sb.AppendLine("  Outlook imzaları ve otomatik tamamlama");
+                if (u.Notlar) sb.AppendLine("  Yapışkan Notlar");
+                if (u.Duzen) sb.AppendLine("  Masaüstü simge düzeni");
             }
             if (jobsRoots.Count > 0) sb.AppendLine("Ana dizin klasörleri (" + o.RootDrive + "): " + string.Join(", ", jobsRoots));
             if (jobsPsts.Count > 0)
@@ -273,6 +425,20 @@ namespace KullaniciYedek
                 foreach (var p in jobsPsts) sb.AppendLine("  " + p.OriginalPath + "  (" + Util.FormatSize(p.Size) + ")");
             }
             sb.AppendLine("Mail hesap listesi: " + (todo.Any(j => j.Entry == MailName) ? "alındı" : "yok"));
+            if (o.Veritabanlari.Count > 0)
+            {
+                sb.AppendLine("Veritabanları:");
+                foreach (var v in o.Veritabanlari)
+                    sb.AppendLine("  " + (v.Dosya ?? v.Ornek + "\\" + v.Ad) + "  →  " + (v.Kapali ? "ALINMADI (kapalı)" : yazilan.Contains(Sql.Giris(v)) ? (v.Dosya != null ? "dosya kopyası" : "alındı, doğrulandı") : todo.Any(j => j.Entry == Sql.Giris(v)) ? "ALINMADI" : "önceki oturumda alındı"));
+            }
+            if (o.Yazicilar) sb.AppendLine("Yazıcılar: " + (todo.Any(j => j.Entry == Bolum.Yazicilar) ? "sürücüleriyle alındı" : yaziciAtlandi ? "doğrudan kurulu yazıcı yok" : "bu oturumda alınmadı"));
+            if (o.PcBilgi)
+            {
+                sb.AppendLine("Ağ sürücüleri: " + (agSuruculeri.Count == 0 ? "yok" : ""));
+                foreach (var a in agSuruculeri) sb.AppendLine("  " + a.Harf + "  " + a.Yol + "  [" + a.Kullanici + "]");
+                sb.AppendLine("Wi-Fi şifreleri ve lisans anahtarları: zip içinde \"" + Bolum.PcBilgi + "\"");
+            }
+            if (o.Programlar) sb.AppendLine("Kurulu program listesi: zip içinde \"" + Bolum.Programlar + "\"");
             if (Bulut.Count > 0)
             {
                 sb.AppendLine();
@@ -318,6 +484,7 @@ namespace KullaniciYedek
                 if (o.Chrome) ue.Chrome = AddBrowser(jobs, u, Paths.Chrome, "Chrome", err);
                 if (o.Edge) ue.Edge = AddBrowser(jobs, u, Paths.Edge, "Edge", err);
                 if (o.Firefox) ue.Firefox = AddBrowser(jobs, u, Paths.Firefox, "Firefox", err);
+                KisiselEkle(o, jobs, u, ue, targetFull, err);
                 jobsUsers.Add(ue);
             }
 
@@ -490,7 +657,15 @@ namespace KullaniciYedek
                     if (m.Chrome) AddBrowser(jobs, all, renameDirs, n, "Chrome", Path.Combine(m.TargetProfile, Paths.Chrome));
                     if (m.Edge) AddBrowser(jobs, all, renameDirs, n, "Edge", Path.Combine(m.TargetProfile, Paths.Edge));
                     if (m.Firefox) AddBrowser(jobs, all, renameDirs, n, "Firefox", Path.Combine(m.TargetProfile, Paths.Firefox));
+                    if (m.Imzalar)
+                    {
+                        AddPrefix(jobs, all, Util.Entry(Bolum.Kullanicilar, n, Bolum.Imzalar) + "/", Path.Combine(m.TargetProfile, Paths.OutlookOrtak));
+                        TamamlamaEkle(jobs, all, n, Path.Combine(m.TargetProfile, Paths.RoamCache));
+                    }
+                    if (m.Notlar) AddBrowser(jobs, all, renameDirs, n, Bolum.Notlar, Path.Combine(m.TargetProfile, Paths.Notlar));
                 }
+
+                if (!string.IsNullOrEmpty(o.SqlKlasor)) AddPrefix(jobs, all, Bolum.Sql + "/", o.SqlKlasor);
 
                 foreach (var rm in o.Roots)
                     AddPrefix(jobs, all, Util.Entry(Bolum.AnaDizin, rm.Folder) + "/", rm.Target);
@@ -584,11 +759,64 @@ namespace KullaniciYedek
                     }
                 }
 
+                SistemYukle(o, rd, all);
+
                 P("", true);
                 ClearState(state);
                 Basarili = true;
                 L("BİTTİ. " + ok + " dosya geri yüklendi" + (fail > 0 ? ", " + fail + " dosya yazılamadı" : "") + ".");
             }
+        }
+
+        // Otomatik tamamlama dosyasının adı Outlook profiline özel; yeni profildeki dosyanın adıyla yazılır
+        void TamamlamaEkle(List<Job> jobs, List<YedekOge> all, string user, string hedef)
+        {
+            var r = all.Where(x => x.Name.StartsWith(Util.Entry(Bolum.Kullanicilar, user, Bolum.Tamamlama) + "/", StringComparison.Ordinal)).OrderByDescending(x => x.Size).FirstOrDefault();
+            if (r == null) return;
+            FileInfo yeni = null;
+            try { if (Directory.Exists(hedef)) yeni = new DirectoryInfo(hedef).GetFiles("Stream_Autocomplete*.dat").OrderByDescending(f => f.LastWriteTime).FirstOrDefault(); } catch { }
+            if (yeni == null) L("  Not: Outlook bu PC'de henüz açılmamış; otomatik tamamlama için Outlook'u bir kez açıp yalnızca bu bölümü tekrar geri yükle.");
+            else try { if (!File.Exists(yeni.FullName + ".eski")) File.Copy(yeni.FullName, yeni.FullName + ".eski"); } catch { }
+            jobs.Add(new Job { Rec = r, Dest = yeni != null ? yeni.FullName : Path.Combine(hedef, Path.GetFileName(r.Name.Replace('/', '\\'))), Size = r.Size });
+        }
+
+        void SistemYukle(RestoreOptions o, YedekOkuyucu rd, List<YedekOge> all)
+        {
+            foreach (var a in o.AgSuruculeri)
+                try { L("Ağ sürücüleri: " + a.Profil); Sistem.AgSurucuYaz(a.Profil, a.Suruculer, L); }
+                catch (Exception ex) { L("  ! " + ex.Message); }
+            foreach (var m in o.Users.Where(x => x.Duzen))
+                try
+                {
+                    var r = rd.Get(Util.Entry(Bolum.Kullanicilar, m.Src.Name, Bolum.Duzen));
+                    if (r != null) Sistem.DuzenYaz(m.TargetProfile, Encoding.ASCII.GetString(rd.ReadAll(r)), L);
+                }
+                catch (Exception ex) { L("  ! Masaüstü düzeni: " + ex.Message); }
+            if ((!o.Wifi && !o.Yazicilar) || Util.IsPE) return;
+            string tmp = Path.Combine(Path.GetTempPath(), "ky_" + Util.Stamp());
+            Directory.CreateDirectory(tmp);
+            try
+            {
+                if (o.Wifi)
+                {
+                    L("Wi-Fi ağları ekleniyor...");
+                    int i = 0;
+                    foreach (var r in all.Where(x => x.Name.StartsWith(Bolum.Wifi + "/", StringComparison.Ordinal)))
+                        try { string f = Path.Combine(tmp, "w" + ++i + ".xml"); File.WriteAllBytes(f, rd.ReadAll(r)); Sistem.WifiYukle(f, L); }
+                        catch (Exception ex) { L("  ! " + r.Name + " → " + ex.Message); }
+                }
+                var y = o.Yazicilar ? rd.Get(Bolum.Yazicilar) : null;
+                if (y != null)
+                    try
+                    {
+                        L("Yazıcılar geri yükleniyor (birkaç dakika sürebilir)...");
+                        string f = Path.Combine(tmp, "yazicilar.printerExport");
+                        using (var s = rd.Open(y)) using (var d = File.Create(f)) s.CopyTo(d);
+                        Sistem.YaziciYukle(f, () => Cancel, L);
+                    }
+                    catch (Exception ex) { L("  ! Yazıcılar: " + ex.Message); }
+            }
+            finally { try { Directory.Delete(tmp, true); } catch { } }
         }
 
         void AddPrefix(List<Job> jobs, List<YedekOge> all, string prefix, string targetRoot, bool oneDriveNormal = false)

@@ -9,9 +9,14 @@ namespace KullaniciYedek
         public DateTime Date;
         public string AppVersion;
         public string Customer;
+        public string Kisi;
         public int FormatVersion = Bolum.FormatVersion;
         public string MailUser;
         public bool HasMailList;
+        public bool HasPrinters;
+        public List<string> Veritabanlari = new List<string>();
+        public int WifiCount;
+        public List<AgSurucu> AgSuruculeri = new List<AgSurucu>();
         public List<UserEntry> Users = new List<UserEntry>();
         public List<PstEntry> Psts = new List<PstEntry>();
         public string RootDrive;
@@ -26,6 +31,7 @@ namespace KullaniciYedek
         public bool Chrome;
         public bool Edge;
         public bool Firefox;
+        public bool Imzalar, Notlar, Duzen;
         public List<string> Folders = new List<string>();
     }
 
@@ -56,7 +62,8 @@ namespace KullaniciYedek
     public class BackupOptions
     {
         public List<UserSel> Users = new List<UserSel>();
-        public bool Chrome, Edge, Firefox, Mail;
+        public bool Chrome, Edge, Firefox, Mail, Yazicilar, PcBilgi, Programlar, Imzalar, Notlar, Duzen, SqlServisDurdur;
+        public List<SqlSec> Veritabanlari = new List<SqlSec>();
         public List<string> Psts = new List<string>();
         public string RootDrive;
         public List<string> RootFolders = new List<string>();
@@ -64,13 +71,14 @@ namespace KullaniciYedek
         public string Computer;
         public string MailUser;
         public string Customer;
+        public string Kisi;
     }
 
     public class RestoreUserMap
     {
         public UserEntry Src;
         public string TargetProfile;
-        public bool Files, Chrome, Edge, Firefox;
+        public bool Files, Chrome, Edge, Firefox, Imzalar, Notlar, Duzen;
     }
 
     public class RestorePst
@@ -86,8 +94,17 @@ namespace KullaniciYedek
         public List<RestoreUserMap> Users = new List<RestoreUserMap>();
         public List<RestorePst> Psts = new List<RestorePst>();
         public string MailDesktop;
+        public bool Yazicilar, Wifi;
+        public string SqlKlasor;
+        public List<AgHedef> AgSuruculeri = new List<AgHedef>();
         public List<RootMap> Roots = new List<RootMap>();
         public bool Renamed;
+    }
+
+    public class AgHedef
+    {
+        public string Profil;
+        public List<AgSurucu> Suruculer = new List<AgSurucu>();
     }
 
     public class RootMap
@@ -101,5 +118,9 @@ namespace KullaniciYedek
         public const string Chrome = @"AppData\Local\Google\Chrome\User Data";
         public const string Edge = @"AppData\Local\Microsoft\Edge\User Data";
         public const string Firefox = @"AppData\Roaming\Mozilla\Firefox";
+        public const string OutlookOrtak = @"AppData\Roaming\Microsoft";
+        public static readonly string[] ImzaKlasorleri = { "Signatures", "İmzalar" };   // Türkçe Outlook "İmzalar" kullanır
+        public const string RoamCache = @"AppData\Local\Microsoft\Outlook\RoamCache";
+        public const string Notlar = @"AppData\Local\Packages\Microsoft.MicrosoftStickyNotes_8wekyb3d8bbwe\LocalState";
     }
 }
